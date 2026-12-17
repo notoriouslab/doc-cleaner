@@ -260,7 +260,17 @@ def _xhtml_to_text(xhtml_bytes):
     # double-counting nested blocks (blockquote>p, div>p, li>p) whose parent and
     # child carry the same text_content, and lets div/section-wrapped prose be
     # captured (the wrapping div is non-leaf, its innermost block is the leaf).
-    for b in doc.xpath(f"//*[{cond}][not(.//*[{cond}])]"):
+    # Text that sits loose in <body> or between the blocks of a container (a
+    # line some books leave outside any <p>) is its own paragraph too. The XPath
+    # union returns blocks and loose text together in document order.
+    loose = (f"//text()[normalize-space()][parent::*[local-name()='body']"
+             f" or parent::*[{cond}][.//*[{cond}]]]")
+    for b in doc.xpath(f"//*[{cond}][not(.//*[{cond}])] | {loose}"):
+        if isinstance(b, str):
+            txt = " ".join(str(b).replace(OBJECT_REPLACEMENT, " ").split())
+            if txt and txt != heading:
+                parts.append(txt)
+            continue
         if b is heading_el:
             continue
         txt = " ".join(b.text_content().replace(OBJECT_REPLACEMENT, " ").split())

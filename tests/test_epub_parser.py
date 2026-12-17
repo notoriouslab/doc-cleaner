@@ -395,3 +395,22 @@ class TestRealEpub:
         dups = [a for a, b in zip(paras, paras[1:])
                 if a == b and not a.startswith("##")]
         assert not dups, f"{len(dups)} adjacent duplicate paragraphs"
+
+
+def test_loose_body_text_is_kept():
+    """A line left directly in <body>, outside any <p> (an emoji reply, a lone
+    ？ in a chat log), is a paragraph in document order."""
+    from parsers.epub import _xhtml_to_text
+    xhtml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>\n'
+        '  <h3>番外 在现代（9）</h3>\n'
+        '  <p>那个司机的表情很像：</p>\n'
+        '  🧐\n'
+        '  <p>我愣了一下。</p>\n'
+        '  ？\n'
+        '</body></html>'
+    ).encode("utf-8")
+    heading, body = _xhtml_to_text(xhtml)
+    assert heading == "番外 在现代（9）"
+    assert body.split("\n\n") == ["那个司机的表情很像：", "🧐", "我愣了一下。", "？"]
