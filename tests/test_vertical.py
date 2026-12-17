@@ -583,3 +583,17 @@ class TestBuiltinFixes:
     def test_rejected_upstream_entries_stay_out(self, text, expected):
         pytest.importorskip("opencc")
         assert to_traditional(text) == expected
+
+    def test_unopenable_dictionaries_fall_back_to_plain_opencc(self, monkeypatch, caplog):
+        """If OpenCC cannot open the layered config, the book still converts,
+        without corrections, and the loss is logged."""
+        pytest.importorskip("opencc")
+        import output.vertical as v
+
+        def boom(*_a, **_k):
+            raise RuntimeError("x.json not found or not accessible.")
+
+        monkeypatch.setattr(v, "_layered_converter", boom)
+        monkeypatch.setattr(v, "_converters", {})
+        assert v.to_traditional("可以去补领这周的薪水") == "可以去補領這周的薪水"  # stock s2twp
+        assert "s2t corrections not applied" in caplog.text

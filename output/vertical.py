@@ -24,12 +24,15 @@ conversion is asked for.
 """
 import datetime
 import io
+import logging
 import os
 import re
 import uuid
 import zipfile
 
 from output.epub import _xml_escape
+
+logger = logging.getLogger(__name__)
 
 # Digits a chapter or volume number can be written with (Arabic, full-width,
 # Chinese in both scripts).
@@ -180,7 +183,6 @@ def _converter(fixes):
     if fixes in _converters:
         return _converters[fixes]
     import json
-    import tempfile
 
     import opencc
 
@@ -192,6 +194,22 @@ def _converter(fixes):
     with open(os.path.join(share, "s2twp.json"), encoding="utf-8") as f:
         config = json.load(f)
     _absolute_dict_paths(config, share)
+    try:
+        conv = _layered_converter(opencc, config, fixes)
+    except Exception as e:  # noqa: BLE001 - any failure here must not stop the book
+        # OpenCC's C++ core opens these paths itself; a path it cannot open
+        # (possible with non-ASCII paths on Windows) loses the corrections,
+        # not the conversion.
+        logger.warning(f"s2t corrections not applied ({e}); converting with plain OpenCC s2twp")
+        conv = opencc.OpenCC("s2twp")
+    _converters[fixes] = conv
+    return conv
+
+
+def _layered_converter(opencc, config, fixes):
+    import json
+    import tempfile
+
     with tempfile.TemporaryDirectory() as tmp:
         layers = []
         if fixes:
@@ -206,9 +224,7 @@ def _converter(fixes):
         config_path = os.path.join(tmp, "s2twp_fixes.json")
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(config, f, ensure_ascii=False)
-        conv = opencc.OpenCC(config_path)  # dictionaries are read here
-    _converters[fixes] = conv
-    return conv
+        return opencc.OpenCC(config_path)  # dictionaries are read here
 
 
 def to_traditional(text, fixes=None):
