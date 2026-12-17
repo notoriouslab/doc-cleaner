@@ -44,8 +44,8 @@ doc-cleaner 專注**日常文件抽取**——把你每天遇到的文件轉成�
 - 🖥️ **桌面 App** — 拖放文件或整個資料夾、自選輸出位置、轉後可即時預覽；零設定，macOS/Windows 雙擊即用（非技術用戶首選）
 - 📊 **金融對帳單** — Big5/CP950 自動偵測，交易清單與數字完整無損
 - 🎬 **簡報／電子書** — Keynote 投影片、EPUB 章節，依閱讀順序抽成 Markdown
-- 📖 **直排小說 EPUB** — txt／epub 小說轉成直排電子書：自動分卷分章、兩層目錄、引號改「」；不經 AI，原文不改寫
-- 🀄 **簡繁轉換** — 任何輸出格式都可選簡體轉繁體（可加台灣用語）或繁體轉簡體；內容已是目標字體時自動跳過，不會誤改
+- 📖 **小說電子書** — txt／epub 小說轉成直排或橫排 EPUB：自動分卷分章、兩層目錄，上千章的長篇也能順利打開；直排版引號改「」、英數字直立，適合電子紙閱讀器；不經 AI，原文不改寫
+- 🀄 **簡繁轉換** — 任何輸出格式都能簡轉繁（可選台灣用語）或繁轉簡；文件本來就是目標字體時自動跳過，不會誤改用語
 - 📄 **多格式批處理** — 16 種格式混合輸入，統一輸出 Markdown（CLI）
 - 🔒 **隱私優先** — `--ai none` 純文字或 Ollama 本地推理，文件不上雲端
 - 🤖 **AI Agent 整合** — OpenClaw 等框架可直接 shell 呼叫，附帶 `SKILL.md` 支援
@@ -106,6 +106,11 @@ python cleaner.py --input statement.pdf --ai ollama
 **場景 4：預覽不寫入**
 ```bash
 python cleaner.py --input ./documents/ --dry-run --verbose
+```
+
+**場景 5：簡體小說 → 繁體直排電子書**
+```bash
+python cleaner.py --input 小說.txt --format vertical --zh s2twp
 ```
 
 ### 進階安裝（選裝）

@@ -44,7 +44,7 @@ Few free tools combine **CJK-friendly + table preservation** with coverage of **
 - 🖥️ **Desktop App** — Drag-and-drop files or whole folders, pick any output location, preview the result in-app; zero config, double-click on macOS/Windows (non-technical users)
 - 📊 **Financial statements** — Big5/CP950 auto-detected, transactions and numbers extracted intact
 - 🎬 **Slides / e-books** — Keynote slides and EPUB chapters extracted to Markdown in reading order
-- 📖 **Vertical Chinese novel EPUB** — turn a txt/epub novel into a vertically set e-book: volumes and chapters detected, two-level contents, curly quotes as corner brackets; no AI, the text is never rewritten
+- 📖 **Novel e-books** — turn a txt/epub novel into a vertical or horizontal EPUB: volumes and chapters detected, two-level contents, and a thousand-chapter book still opens smoothly; the vertical edition uses corner-bracket quotes and upright Latin and digits, made for e-paper readers; no AI, the text is never rewritten
 - 🀄 **Simplified/Traditional Chinese** — any output format can be converted Simplified → Traditional (optionally with Taiwan wording) or Traditional → Simplified; text already in the target script is left alone
 - 📄 **Batch multi-format** — Mix 16 formats as input, unified Markdown output (CLI)
 - 🔒 **Privacy-first** — `--ai none` plain text or local Ollama; documents never leave your machine
@@ -105,6 +105,11 @@ python cleaner.py --input statement.pdf --ai ollama
 **Path 4: Preview before processing**
 ```bash
 python cleaner.py --input ./documents/ --dry-run --verbose
+```
+
+**Path 5: Simplified Chinese novel → Traditional vertical e-book**
+```bash
+python cleaner.py --input novel.txt --format vertical --zh s2twp
 ```
 
 ### Optional Advanced Install
