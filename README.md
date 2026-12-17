@@ -6,25 +6,21 @@
 [![Downloads](https://img.shields.io/github/downloads/notoriouslab/doc-cleaner/total)](https://github.com/notoriouslab/doc-cleaner/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-green.svg)](https://www.python.org/)
-[![Supported Formats](https://img.shields.io/badge/Formats-16-orange.svg)](#支援格式完整表)
+[![Supported Formats](https://img.shields.io/badge/Formats-16-orange.svg)](#支援格式)
 [![Last Commit](https://img.shields.io/github/last-commit/notoriouslab/doc-cleaner)](https://github.com/notoriouslab/doc-cleaner)
 
-**日常文件轉 Markdown —— 涵蓋 PDF、Office、Apple Keynote／Numbers、EPUB 電子書等 16 種格式。中文友好、表格保留、隱私優先、全程本地。**
+**把日常文件轉成乾淨的 Markdown 或電子書。PDF、Office、Apple Keynote／Numbers、EPUB 等 16 種格式，中文不亂碼、表格保留，全程在你的電腦上完成。**
 
-屬於 [notoriouslab](https://github.com/notoriouslab) 開源工具組的一員 · 需要 Python 3.9+
+[English README](README.en.md) · [下載頁](https://notoriouslab.github.io/doc-cleaner/)（一頁式說明，給不熟 GitHub 的使用者）
 
-[English README](README.en.md) · [下載頁](https://notoriouslab.github.io/doc-cleaner/)（一頁式說明與下載，給不熟 GitHub 的使用者）
-
-### 下載桌面 App（無需 Python）
+### 下載桌面 App（不需要 Python）
 
 | 平台 | 下載 | 架構 |
 |------|------|------|
 | **macOS** | [Doc Cleaner-1.8.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.dmg) | Universal（Intel + Apple Silicon） |
 | **Windows** | [Doc Cleaner-1.8.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.msi) | x86_64（含 ARM Windows） |
 
-> macOS 版已使用 Apple Developer ID 憑證簽章並通過 Apple 公證，下載後直接雙擊開啟即可，不需要右鍵開啟或調整安全性設定
->
-> （v1.7.0 及更早的版本未經公證，首次開啟會顯示安全性警告）
+<sub>macOS 版已通過 Apple 公證，下載後直接雙擊即可開啟。</sub>
 
 <img src="docs/screenshots/app-main.png" width="560" alt="Doc Cleaner 主畫面：拖放區、輸出位置與輸出格式選項">
 
@@ -34,191 +30,80 @@
 
 ---
 
-## 核心定位
+## 能做什麼
 
-doc-cleaner 專注**日常文件抽取**——把你每天遇到的文件轉成乾淨、可讀的 Markdown：PDF、Word、Excel、PowerPoint、**Apple Keynote／Numbers**、**EPUB 電子書**，中文無損、表格完整、全程本地不上雲。
-
-能同時做到**中文友好 + 表格保留**，又涵蓋 **Apple Keynote／Numbers 與 EPUB** 的免費工具並不多——這個組合正是 doc-cleaner 的強項。
-
-**典型使用：**
-- 🖥️ **桌面 App** — 拖放文件或整個資料夾、自選輸出位置、轉後可即時預覽；零設定，macOS/Windows 雙擊即用（非技術用戶首選）
-- 📊 **金融對帳單** — Big5/CP950 自動偵測，交易清單與數字完整無損
-- 🎬 **簡報／電子書** — Keynote 投影片、EPUB 章節，依閱讀順序抽成 Markdown
-- 📖 **小說電子書** — txt／epub 小說轉成直排或橫排 EPUB：自動分卷分章、兩層目錄，上千章的長篇也能順利打開；直排版引號改「」、英數字直立，適合電子紙閱讀器；不經 AI，原文不改寫
-- 🀄 **簡繁轉換** — 任何輸出格式都能簡轉繁（可選台灣用語）或繁轉簡；文件本來就是目標字體時自動跳過，不會誤改用語
-- 📄 **多格式批處理** — 16 種格式混合輸入，統一輸出 Markdown（CLI）
-- 🔒 **隱私優先** — `--ai none` 純文字或 Ollama 本地推理，文件不上雲端
-- 🤖 **AI Agent 整合** — OpenClaw 等框架可直接 shell 呼叫，附帶 `SKILL.md` 支援
-
-### 三大特色
-
-| 特色 | 做法 |
-|------|------|
-| **日常格式最完整** | PDF、Office、Apple Keynote／Numbers、EPUB、DXF… 16 種格式，一個工具搞定 |
-| **中文 + 表格無損** | Big5/CP950/UTF-16 自動偵測；DOCX/XLSX/PDF 表格 → Markdown pipe table，數字完整 |
-| **隱私 & 無 AI 模式** | `--ai none` 純文字提取（零 API key、零雲端）；或用 Ollama 本地推理 |
-
----
-
-## 快速開始
-
-### 選項 A：桌面 App（非技術用戶）
-
-下載 DMG（macOS）或 MSI（Windows），安裝後拖放文件即用，不需要 Python。
-詳見上方「下載桌面 App」表格。
-
-### 選項 B：CLI（技術用戶，三步）
-
-```bash
-# 1. Clone
-git clone https://github.com/notoriouslab/doc-cleaner.git && cd doc-cleaner
-
-# 2. 安裝
-pip install -r requirements.txt
-
-# 3. 執行
-python cleaner.py --input ./documents/ --ai none
-```
-
-**輸出：** `./output/` 下每個檔案對應的 `.md` 檔案
-
-### 常見使用場景
-
-**場景 1：純文字提取（無 API key）**
-```bash
-# 最簡單的方式，零成本
-python cleaner.py --input statement.pdf --ai none
-```
-
-**場景 2：用 Gemini 提高品質（雲端推薦）**
-```bash
-cp .env.example .env
-# 編輯 .env，填入 GEMINI_API_KEY
-python cleaner.py --input statement.pdf --ai gemini
-```
-
-**場景 3：本地 Ollama（隱私優先）**
-```bash
-# 需先安裝並啟動 Ollama（見下方 Ollama 選型）
-python cleaner.py --input statement.pdf --ai ollama
-```
-
-**場景 4：預覽不寫入**
-```bash
-python cleaner.py --input ./documents/ --dry-run --verbose
-```
-
-**場景 5：簡體小說 → 繁體直排電子書**
-```bash
-python cleaner.py --input 小說.txt --format vertical --zh s2twp
-```
-
-### 進階安裝（選裝）
-
-PDF 長文排版重建、PDF 解密、PPTX/DXF 支援等（表格提取為內建，不需選裝）：
-
-```bash
-# 高品質 PDF 排版重建（長文、報告；表格不需要它）
-pip install opendataloader-pdf            # 需要 Java 11+
-
-# PDF 視覺模式（掃描 PDF）
-pip install pdf2image                     # 另需 poppler：brew install poppler
-
-# PDF 解密
-pip install pikepdf
-
-# 額外格式（PPTX / DXF）
-pip install python-pptx ezdxf
-```
-
-設定 API key（若使用雲端）：
-```bash
-cp config.example.json config.json
-cp .env.example .env
-# 編輯 .env 填入 GEMINI_API_KEY 或 GROQ_API_KEY
-```
-
----
-
-## 核心概念
-
-### PDF 智慧分流
-
-不是所有 PDF 都一樣。doc-cleaner 先掃有沒有表格，再依內容分類決定策略：
-
-| 判斷 | 特徵 | 處理方式 |
-|------|------|---------|
-| **含表格** | 內建 `find_tables()` 掃到表格 | PyMuPDF 表格提取 → pipe table（**不走 ODL**） |
-| **原生文字**（無表格） | 字元密度 ≥8，亂碼 <5%，短行 ≤70% | ODL 排版重建，或直接提取 |
-| **格式破碎**（無表格） | 短行 >70% | ODL 排版重建 / AI 視覺 + 文字 |
-| **掃描圖片** | 字元密度 <8 | PDF 轉圖 + AI 視覺處理 |
-
-> 為什麼表格不交給 opendataloader-pdf：實測它會把對帳單的多欄版面壓成單一
-> 儲存格（v1.7.0 修正）。所以有表格的 PDF 一律走內建表格路徑，ODL 只負責
-> 長文的排版重建。
-
-**推薦做法（最省錢）：**
-```bash
-# 步驟 1：全部用 --ai none 提取（快速、免費、隱私）
-python cleaner.py --input ./documents/ --ai none --output-dir ./output/raw
-
-# 步驟 2：檢查 log，只對「掃描圖片」的檔案跑 AI
-python cleaner.py --input scanned.pdf --ai gemini
-```
-
-### 廣告清洗
-
-台灣金融業對帳單常見投資風險告知、法律聲明等固定內容。兩種清洗機制：
-
-| 機制 | 行為 | 場景 |
-|------|------|------|
-| **尾部截斷** | 第一次匹配後全部截掉 | 文件尾部的法律聲明 |
-| **中間移除** | 單獨移除該段落 | 夾在中間的行銷廣告 |
-
-在 `config.json` 設定：
-```json
-{
-  "ad_truncation_patterns": ["謹慎理財.{0,20}信用至上"],
-  "ad_strip_patterns": ["※運動賺回饋"]
-}
-```
-
-安全機制：若截斷會移除 >70% 內容，程式自動跳過並警告。所有正則在啟動時驗證。
-
-### 表格保留
-
-表格在 doc-cleaner 是一等公民：
-
-- **DOCX**：`python-docx` 直接提取 → Markdown pipe table
-- **XLSX/CSV**：`pandas.to_markdown()` — 所有工作表
-- **PDF**：內建 PyMuPDF `find_tables()` 輸出 pipe table（無需 AI、無需 Java）；
-  跨頁同表自動合併、合併儲存格不重複填值、只有表頭有框線的表格會重建欄位
-- **AI 提示詞**：明確指示保留現有表格原樣
+- 📄 **文件轉 Markdown**：Word、Excel、PowerPoint、PDF、Apple Keynote／Numbers、EPUB 等，轉成可以直接閱讀、搜尋、交給 AI 的純文字
+- 📊 **表格保留**：Word、Excel、PDF 裡的表格轉成 Markdown 表格，數字不跑掉；對帳單、報表也適用
+- 📖 **小說電子書**：txt／epub 小說轉成直排或橫排 EPUB，自動分卷分章、附目錄，上千章的長篇也能順利打開；直排版引號改「」、英數字直立，適合電子紙閱讀器
+- 🀄 **簡繁轉換**：任何輸出都能簡轉繁（可選台灣用語）或繁轉簡；文件本來就是目標字體時自動跳過，不會誤改用語
+- 🈶 **中文不亂碼**：Big5、GBK、UTF-16 等編碼自動辨識
+- 🔒 **隱私**：預設純文字抽取，不需要 API key、不連網；需要 AI 整理時也可以用本機的 Ollama
 
 <img src="docs/screenshots/app-preview.png" width="520" alt="轉後預覽：PDF 帳單的表格轉成 Markdown 後仍是完整表格">
 
-轉後預覽（桌面 App）：PDF 帳單裡的消費明細表，轉成 Markdown 之後照樣是表格。
-上圖為合成的示範帳單，商店名稱與金額皆為虛構。
+<sub>轉後預覽：PDF 帳單裡的消費明細，轉成 Markdown 之後照樣是表格（示範帳單，商店與金額皆為虛構）</sub>
 
-### 隱私和安全
+## 怎麼用
 
-| 選項 | 效果 |
+1. 開啟 App，把檔案或整個資料夾拖進視窗（或按「選擇檔案」）
+2. 選輸出位置：原檔旁邊、桌面，或自選資料夾
+3. 選輸出格式：Markdown、EPUB、兩者都要，或直排小說 EPUB；需要的話再選中文轉換
+4. 按「轉換」，完成後可以在 App 裡直接預覽
+
+設定會記住，下次開啟沿用。
+
+## 支援格式
+
+| 格式 | 說明 |
 |------|------|
-| `--ai none` | 零 API key、零雲端，本機純提取 |
-| `--ai ollama` | 本地 Ollama 推理，文件不上網 |
-| `--ai gemini` / `--ai groq` | 雲端推理，更高品質 |
+| PDF | 文字型 PDF，表格轉成 Markdown 表格；掃描版需搭配 AI（見[命令列](#命令列)） |
+| Word（DOCX／DOC） | 含表格 |
+| Excel（XLSX／XLS）、CSV | 每個工作表分節 |
+| PowerPoint（PPTX／PPT） | 每張投影片分節，含備忘錄 |
+| Apple Keynote／Numbers／Pages | Pages 新版檔案需先在 Pages 匯出 PDF |
+| EPUB | 依章節分節，含書名與作者 |
+| TXT／Markdown | 自動辨識編碼 |
+| DXF | AutoCAD 工程圖的文字標註與尺寸 |
+| JSONL | Claude Code 對話記錄 |
 
-其他安全機制：
-- **原子寫入** — 臨時檔 + `os.replace()`，無半殘輸出
-- **機密隔離** — API key 只在 `.env`，啟動時自動檢查
-- **OOM 防護** — PDF 視覺模式預設最多 15 頁（可調整）
-- **JSON 降級** — AI 回傳失效時自動降級為 raw text
+DOC、PPT 在 macOS 用系統內建工具轉換；Windows 需要安裝 LibreOffice。受 DRM 保護的電子書無法轉換。
 
 ---
 
-## 進階參考
+以下是給命令列與開發者的說明。
 
-### 命令列選項
+## 命令列
+
+### 安裝
+
+```bash
+git clone https://github.com/notoriouslab/doc-cleaner.git && cd doc-cleaner
+pip install -r requirements.txt
+```
+
+### 常用範例
+
+```bash
+# 整個資料夾轉 Markdown（純文字抽取，不用 API key），輸出到 ./output/
+python cleaner.py --input ./documents/ --ai none
+
+# 簡體小說轉繁體直排電子書
+python cleaner.py --input 小說.txt --format vertical --zh s2twp
+
+# 同時輸出 Markdown 與 EPUB
+python cleaner.py --input report.docx --ai none --format both
+
+# 先看會處理哪些檔案，不寫入
+python cleaner.py --input ./documents/ --dry-run --verbose
+
+# 用 AI 整理（雲端 Gemini，需先在 .env 填 GEMINI_API_KEY）
+python cleaner.py --input statement.pdf --ai gemini
+
+# 用本機 Ollama 整理（文件不離開電腦）
+python cleaner.py --input statement.pdf --ai ollama
+```
+
+### 選項
 
 ```
 python cleaner.py [選項]
@@ -239,9 +124,11 @@ python cleaner.py [選項]
   --version         版本資訊
 ```
 
-**中文轉換：** 內容已經是目標字體時（例如選了簡轉繁但文件本來就是繁體）會跳過不轉，避免「台灣用語」把原文的「文件」改成「檔案」。
+**Exit code：** `0` 全部成功 · `1` 部分失敗 · `2` 設定錯誤
 
-**校正詞典：** opencc 偶爾會把專有名詞轉錯（例如「无面人」→「無麵人」）。把正確寫法寫進一個純文字檔，用 `--zh-dict` 指定即可。詞典會加進 opencc 的斷詞與轉換，詞條只在斷詞斷到它的地方生效（不會誤傷包含它的較長詞），並優先於內建校正表與 opencc 詞庫；左欄也可以直接寫錯誤的繁體結果（`無麵人<Tab>無面人`）。另有內建校正表 `output/s2t_fixes.txt`（約 200 條，取自 OpenCC 上游 1.4.1 之後的修正、OpenCC issue 與網友回報，皆以兩部長篇小說驗證過不會改錯），簡轉繁時自動套用。
+### 簡繁轉換的校正詞典
+
+opencc 偶爾會把專有名詞轉錯（例如「无面人」→「無麵人」）。把正確寫法寫進純文字檔，用 `--zh-dict` 指定：
 
 ```
 # 诡秘之主
@@ -249,9 +136,39 @@ python cleaner.py [選項]
 黑面草	黑面草
 ```
 
-**Exit code：** `0` = 全部成功 · `1` = 部分失敗 · `2` = 設定錯誤
+詞條只在斷詞斷到它的地方生效，不會誤傷包含它的較長詞，並優先於內建校正表與 opencc 詞庫；左欄也可以直接寫錯誤的繁體結果（`無麵人<Tab>無面人`）。簡轉繁另會自動套用內建校正表 `output/s2t_fixes.txt`（約 200 條，取自 OpenCC 上游修正、issue 與網友回報，皆以兩部長篇小說驗證過）。
 
-### 設定檔 (config.json)
+### 選裝元件
+
+表格抽取是內建的，不需要選裝。以下只在特定情況需要：
+
+```bash
+pip install opendataloader-pdf   # 長文 PDF 的排版重建（需要 Java 11+）
+pip install pdf2image            # 掃描版 PDF 交給 AI 看圖（另需 poppler：brew install poppler）
+pip install pikepdf              # 加密 PDF
+pip install python-pptx ezdxf    # PPTX、DXF
+```
+
+## AI 整理（選用）
+
+預設的 `--ai none` 只做文字抽取。需要 AI 重寫排版、修掃描檔時，可以選雲端或本機模型：
+
+| 選項 | 效果 |
+|------|------|
+| `--ai none` | 不用 API key、不連網，本機純抽取 |
+| `--ai ollama` | 本機 Ollama 推理，文件不上網 |
+| `--ai gemini` / `--ai groq` | 雲端推理，品質較高 |
+
+**省錢的做法：** 先全部用 `--ai none` 轉，看 log 裡哪些是掃描檔，只對那些跑 AI。
+
+### 設定
+
+```bash
+cp config.example.json config.json
+cp .env.example .env     # 在 .env 填 GEMINI_API_KEY、GROQ_API_KEY、PDF_PASSWORD
+```
+
+API key 只能放 `.env`，不可以放 `config.json`，啟動時會檢查。
 
 ```jsonc
 {
@@ -278,25 +195,9 @@ python cleaner.py [選項]
 }
 ```
 
-**機密管理：** API key 只在 `.env`，**不可**放 `config.json`。啟動時自動驗證。
+### 提示詞
 
-```bash
-# .env 範例
-GEMINI_API_KEY=...
-GROQ_API_KEY=...
-PDF_PASSWORD=...
-```
-
-### 自訂 AI 提示詞
-
-doc-cleaner 內建 2 個提示詞範本：
-
-| 檔案 | 用途 |
-|------|------|
-| `prompts/default.txt` | 通用文件清洗 |
-| `prompts/finance.txt` | 銀行對帳單、財務報表 |
-
-**自訂：** 在 `prompts/` 新增 `.txt` 檔，AI 輸出必須是 JSON：
+內建 `prompts/default.txt`（通用）與 `prompts/finance.txt`（對帳單、財務報表）。要自訂，在 `prompts/` 新增 `.txt`，並要求 AI 輸出這個 JSON：
 
 ```json
 {
@@ -307,73 +208,80 @@ doc-cleaner 內建 2 個提示詞範本：
 }
 ```
 
-### Ollama 選型
+### Ollama 模型選擇
 
-表格重建是高難度，小模型力不從心。資源夠可試試 qwen3.5 系列（原生視覺）：
+表格重建對小模型很吃力。資源夠可以用 qwen3.5 系列（原生支援看圖）：
 
-| 模型 | 大小 | 視覺 | 表格重建 | 中文 | 建議 |
+| 模型 | 大小 | 看圖 | 表格重建 | 中文 | 建議 |
 |------|------|------|---------|------|------|
 | `qwen3.5:27b` | 17 GB | ✓ | 好 | 優 | 效果最佳 |
-| `qwen3.5:9b` | 6.6 GB | ✓ | 可 | 好 | **預設**，平衡最佳 |
-| `qwen3.5:4b` | 3.4 GB | ✓ | 差 | 可 | 輕量但表格勉強 |
-| `qwen3:30b` | 19 GB | — | 好 | 優 | MoE 快速，無視覺 |
+| `qwen3.5:9b` | 6.6 GB | ✓ | 可 | 好 | **預設**，最平衡 |
+| `qwen3.5:4b` | 3.4 GB | ✓ | 差 | 可 | 輕量，表格勉強 |
+| `qwen3:30b` | 19 GB | — | 好 | 優 | MoE 速度快，不能看圖 |
 
-**建議：** `qwen3.5:9b` 可跑掃描 PDF；`qwen3:30b` 只用原生文字 PDF。8GB RAM 用戶建議用 `--ai gemini` 或 `--ai none`。
+8GB 記憶體的電腦建議用 `--ai gemini` 或 `--ai none`。
 
-### 支援格式完整表
+### 廣告清洗
 
-| 格式 | Parser | 表格 | 備註 |
-|------|--------|------|------|
-| **PDF（原生）** | PyMuPDF find_tables() / opendataloader-pdf | pipe table | find_tables 無需額外安裝；ODL 需 Java |
-| **PDF（掃描）** | pdf2image → AI 視覺 | AI 重建 | 需 poppler（選裝） |
-| **PDF（加密）** | pikepdf | pipe table | 選裝 |
-| **DOCX** | python-docx | pipe table | 跨平台 |
-| **XLSX / XLS** | pandas + xlrd | pipe table | 全工作表 |
-| **CSV** | pandas | pipe table | 自動偵測編碼 |
-| **PPTX** | python-pptx | pipe table | 投影片+備忘錄 |
-| **PPT** | macOS textutil / LibreOffice | — | macOS 內建；Windows 需 LibreOffice |
-| **DOC** | macOS textutil / LibreOffice | — | macOS 內建；Windows 需 LibreOffice |
-| **DXF** | ezdxf | — | 工程圖文字、尺寸 |
-| **TXT / MD** | stdlib | — | Big5/CP950/UTF-16 |
-| **JSONL** | 內建 | — | Claude Code session transcript → Markdown |
-| **NUMBERS** | numbers-parser | pipe table | Apple 試算表，每表格分節 |
-| **KEY** | keynote-parser | — | Apple Keynote，每投影片分節（IWA 解析） |
-| **PAGES** | QuickLook PDF | — | Apple Pages；新版需在 Pages 匯出 PDF 後再轉 |
-| **EPUB** | 內建（lxml） | — | 電子書，依章節分節，含書名／作者 |
+對帳單常夾著投資風險告知、法律聲明等固定內容，可在 `config.json` 用正則清掉：
 
----
+| 設定 | 行為 | 適用 |
+|------|------|------|
+| `ad_truncation_patterns` | 第一次匹配之後全部截掉 | 文件尾端的法律聲明 |
+| `ad_strip_patterns` | 只移除匹配的段落 | 夾在中間的行銷文字 |
 
-## 整合與生態
+截斷會移除超過 70% 內容時自動跳過並警告；所有正則在啟動時驗證。
 
-### AI Agent 框架
+## 運作方式
 
-doc-cleaner 是標準 CLI，任何 AI agent 框架可透過 shell 呼叫。附帶 `SKILL.md` 供 [OpenClaw](https://openclaw.ai/) 使用。
+### PDF 分流
+
+doc-cleaner 先掃 PDF 有沒有表格，再依內容決定做法：
+
+| 判斷 | 特徵 | 處理 |
+|------|------|------|
+| **含表格** | `find_tables()` 掃到表格 | 內建表格抽取，輸出 Markdown 表格 |
+| **文字型**（無表格） | 字元密度 ≥8、亂碼 <5%、短行 ≤70% | opendataloader-pdf 排版重建，或直接抽取 |
+| **格式破碎**（無表格） | 短行 >70% | opendataloader-pdf 排版重建，或 AI 看圖加文字 |
+| **掃描圖片** | 字元密度 <8 | 轉成圖片交給 AI |
+
+有表格的 PDF 不交給 opendataloader-pdf：實測它會把對帳單的多欄版面壓成同一格。內建表格抽取會合併跨頁的同一張表、合併儲存格不重複填值，只有表頭有框線的表格也會重建欄位。
+
+### 安全機制
+
+- **原子寫入**：先寫暫存檔再 `os.replace()`，不會留下寫一半的輸出
+- **不覆蓋**：同名輸出已存在時自動加 `_1`、`_2`
+- **機密隔離**：API key 只在 `.env`，啟動時檢查
+- **記憶體保護**：PDF 看圖模式預設最多 15 頁（可調）
+- **AI 失敗降級**：AI 回傳格式錯誤時改輸出原始文字
+
+安全政策詳見 [SECURITY.md](SECURITY.md)。
+
+## 整合
+
+### AI Agent
+
+doc-cleaner 是標準命令列工具，任何 Agent 框架都能用 shell 呼叫；附 `SKILL.md` 供 [OpenClaw](https://openclaw.ai/) 使用。`--summary` 會輸出 JSON 摘要：
 
 ```bash
-# Agent 範例：處理 + JSON 摘要
 python cleaner.py --input document.pdf --ai none --summary
 ```
 
-`--summary` 輸出：
 ```json
 {"version":"1.8.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
-### notoriouslab 組合拳
+### notoriouslab 其他工具
 
 ```
-gmail-statement-fetcher  →  Gmail 自動下載 PDF 對帳單
+gmail-statement-fetcher  →  從 Gmail 自動下載 PDF 對帳單
           ↓
     doc-cleaner          →  PDF/DOCX/XLSX → 結構化 Markdown
           ↓
    personal-cfo          →  月度審計 + 退休滑翔路徑（開發中）
 ```
 
-各工具獨立可用，合併使用構成完整個人財務自動化流水線。
-
----
-
-## 安全政策詳見 [SECURITY.md](SECURITY.md)
+各工具可以單獨使用，串起來就是個人財務的自動化流程。
 
 ---
 
@@ -381,27 +289,21 @@ gmail-statement-fetcher  →  Gmail 自動下載 PDF 對帳單
 
 最簡單的貢獻方式：
 
-1. **新增廣告正則** — 加入你銀行的截斷/移除規則到 `config.example.json`
-2. **新增提示詞範本** — 在 `prompts/` 建立新的 `.txt` 檔
-3. **回報編碼問題** — 附上匿名化樣本和 log
+1. **新增廣告正則**：把你銀行的截斷／移除規則加進 `config.example.json`
+2. **新增提示詞範本**：在 `prompts/` 建立新的 `.txt`
+3. **回報編碼問題**：附上去識別化的樣本和 log
 
 詳見 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
----
 
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=notoriouslab/doc-cleaner&type=Date)](https://star-history.com/#notoriouslab/doc-cleaner&Date)
 
----
-
 ## 授權
 
 本專案程式碼採 **MIT** 授權。
 
-### 引用的開源套件
-
-doc-cleaner 建立在這些套件之上，誠實列出與其授權：
+### 使用的開源套件
 
 | 套件 | 用途 | 授權 |
 |------|------|------|

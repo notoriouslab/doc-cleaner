@@ -6,25 +6,21 @@
 [![Downloads](https://img.shields.io/github/downloads/notoriouslab/doc-cleaner/total)](https://github.com/notoriouslab/doc-cleaner/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-green.svg)](https://www.python.org/)
-[![Supported Formats](https://img.shields.io/badge/Formats-16-orange.svg)](#supported-formats-reference)
+[![Supported Formats](https://img.shields.io/badge/Formats-16-orange.svg)](#supported-formats)
 [![Last Commit](https://img.shields.io/github/last-commit/notoriouslab/doc-cleaner)](https://github.com/notoriouslab/doc-cleaner)
 
-**Everyday document-to-Markdown conversion — 16 formats spanning PDF, Office, Apple Keynote/Numbers, and EPUB e-books. CJK-friendly, table preservation, privacy-first, fully local.**
+**Turn everyday documents into clean Markdown or e-books. 16 formats including PDF, Office, Apple Keynote/Numbers and EPUB, with Chinese text intact and tables preserved, all on your own computer.**
 
-Part of the [notoriouslab](https://github.com/notoriouslab) open-source toolkit · Requires Python 3.9+
+[中文 README](README.md) · [Landing page](https://notoriouslab.github.io/doc-cleaner/) (a one-page overview for people who don't use GitHub)
 
-[中文 README](README.md) · [Landing page](https://notoriouslab.github.io/doc-cleaner/) (one-page overview and download, for non-GitHub users)
-
-### Download Desktop App (no Python required)
+### Download the desktop app (no Python needed)
 
 | Platform | Download | Architecture |
 |----------|----------|--------------|
 | **macOS** | [Doc Cleaner-1.8.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.dmg) | Universal (Intel + Apple Silicon) |
 | **Windows** | [Doc Cleaner-1.8.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.msi) | x86_64 (runs on ARM Windows too) |
 
-> **First launch on macOS:** the build is signed with an Apple Developer ID certificate and notarized by Apple, so it opens directly after download — no right-click trick, no security-settings override
->
-> (Builds up to v1.7.0 were not notarized and did show a warning on first launch)
+<sub>The macOS build is notarized by Apple and opens with a double-click.</sub>
 
 <img src="docs/screenshots/app-main.png" width="560" alt="Doc Cleaner main window: drop zone, output location and output format options">
 
@@ -34,194 +30,80 @@ Part of the [notoriouslab](https://github.com/notoriouslab) open-source toolkit 
 
 ---
 
-## Core Positioning
+## What it does
 
-doc-cleaner focuses on **everyday document extraction** — turning the files you meet daily into clean, readable Markdown: PDF, Word, Excel, PowerPoint, **Apple Keynote/Numbers**, and **EPUB e-books**, with CJK text intact, tables preserved, and everything processed locally.
-
-Few free tools combine **CJK-friendly + table preservation** with coverage of **Apple Keynote/Numbers and EPUB** — that combination is doc-cleaner's strength.
-
-**Typical use cases:**
-- 🖥️ **Desktop App** — Drag-and-drop files or whole folders, pick any output location, preview the result in-app; zero config, double-click on macOS/Windows (non-technical users)
-- 📊 **Financial statements** — Big5/CP950 auto-detected, transactions and numbers extracted intact
-- 🎬 **Slides / e-books** — Keynote slides and EPUB chapters extracted to Markdown in reading order
-- 📖 **Novel e-books** — turn a txt/epub novel into a vertical or horizontal EPUB: volumes and chapters detected, two-level contents, and a thousand-chapter book still opens smoothly; the vertical edition uses corner-bracket quotes and upright Latin and digits, made for e-paper readers; no AI, the text is never rewritten
-- 🀄 **Simplified/Traditional Chinese** — any output format can be converted Simplified → Traditional (optionally with Taiwan wording) or Traditional → Simplified; text already in the target script is left alone
-- 📄 **Batch multi-format** — Mix 16 formats as input, unified Markdown output (CLI)
-- 🔒 **Privacy-first** — `--ai none` plain text or local Ollama; documents never leave your machine
-- 🤖 **AI agent integration** — OpenClaw and similar frameworks can shell-call it with `SKILL.md` support
-
-### Three Core Strengths
-
-| Feature | Implementation |
-|---------|-----------------|
-| **Most complete everyday formats** | PDF, Office, Apple Keynote/Numbers, EPUB, DXF… 16 formats, one tool |
-| **CJK + tables intact** | Big5/CP950/UTF-16 auto-detect; DOCX/XLSX/PDF tables → Markdown pipe tables, numbers preserved |
-| **Privacy & no-AI mode** | `--ai none` for zero API keys and zero cloud; or local Ollama inference |
-
----
-
-## Quick Start
-
-### Option A: Desktop App (non-technical users)
-
-Download the DMG (macOS) or MSI (Windows) from the table above — no Python required.
-
-### Option B: CLI (3 steps)
-
-```bash
-# 1. Clone
-git clone https://github.com/notoriouslab/doc-cleaner.git && cd doc-cleaner
-
-# 2. Install
-pip install -r requirements.txt
-
-# 3. Run
-python cleaner.py --input ./documents/ --ai none
-```
-
-**Output:** `.md` files in `./output/` for each input file
-
-### Common Usage Paths
-
-**Path 1: Plain text extraction (no API key required)**
-```bash
-# Simplest option, zero cost
-python cleaner.py --input statement.pdf --ai none
-```
-
-**Path 2: Gemini for higher quality (cloud recommended)**
-```bash
-cp .env.example .env
-# Edit .env, add your GEMINI_API_KEY
-python cleaner.py --input statement.pdf --ai gemini
-```
-
-**Path 3: Local Ollama (privacy-first)**
-```bash
-# Requires Ollama installed and running (see Ollama recommendations below)
-python cleaner.py --input statement.pdf --ai ollama
-```
-
-**Path 4: Preview before processing**
-```bash
-python cleaner.py --input ./documents/ --dry-run --verbose
-```
-
-**Path 5: Simplified Chinese novel → Traditional vertical e-book**
-```bash
-python cleaner.py --input novel.txt --format vertical --zh s2twp
-```
-
-### Optional Advanced Install
-
-PDF prose layout reconstruction, decryption, PPTX/DXF/EPUB support, etc.
-(table extraction is built in and needs no optional install):
-
-```bash
-# High-quality PDF prose layout reconstruction (tables do not need this)
-pip install opendataloader-pdf            # Requires Java 11+
-
-# PDF vision mode (scanned PDFs)
-pip install pdf2image                     # Also requires: brew install poppler
-
-# PDF decryption
-pip install pikepdf
-
-# Extra formats (PPTX / DXF)
-pip install python-pptx ezdxf
-```
-
-Set API keys (if using cloud backend):
-```bash
-cp config.example.json config.json
-cp .env.example .env
-# Edit .env with GEMINI_API_KEY or GROQ_API_KEY
-```
-```
-
----
-
-## Core Concepts
-
-### Smart PDF Triage
-
-Not all PDFs are equal. doc-cleaner scans for tables first, then classifies:
-
-| Decision | Characteristics | Strategy |
-|----------|-----------------|----------|
-| **Has tables** | built-in `find_tables()` finds tables | PyMuPDF table extraction → pipe tables (**bypasses ODL**) |
-| **Native text** (no tables) | char density ≥8, garbage <5%, short lines ≤70% | ODL layout reconstruction, or direct extraction |
-| **Layout-broken** (no tables) | >70% short lines | ODL layout reconstruction / AI vision + text |
-| **Scanned images** | char density <8 | PDF-to-image + AI vision |
-
-> Why tables bypass opendataloader-pdf: measured against real statements, ODL
-> collapses multi-column layouts into a single cell (fixed in v1.7.0). Table-bearing
-> PDFs therefore always take the built-in table path; ODL handles prose layout only.
-
-**Cost-effective workflow:**
-```bash
-# Step 1: Extract all in no-AI mode (fast, free, private)
-python cleaner.py --input ./documents/ --ai none --output-dir ./output/raw
-
-# Step 2: Re-process only scanned files with AI
-python cleaner.py --input scanned.pdf --ai gemini
-```
-
-### Ad Cleaning
-
-Taiwan bank statement PDFs often have investment notices, legal disclaimers, or promotions. Two mechanisms:
-
-| Mechanism | Behavior | Scenario |
-|-----------|----------|----------|
-| **Tail truncation** | Remove everything after first match | End-of-document disclaimers |
-| **Inline removal** | Remove individual matched paragraphs | Promotional blocks in the middle |
-
-In `config.json`:
-```json
-{
-  "ad_truncation_patterns": ["謹慎理財.{0,20}信用至上"],
-  "ad_strip_patterns": ["※運動賺回饋"]
-}
-```
-
-Safety: if truncation would remove >70% of content, it's skipped with a warning. All regex validated at startup.
-
-### Table Preservation
-
-Tables are first-class citizens:
-
-- **DOCX**: `python-docx` extracts directly → Markdown pipe tables
-- **XLSX/CSV**: `pandas.to_markdown()` — all sheets preserved
-- **PDF**: built-in PyMuPDF `find_tables()` produces pipe tables (no AI, no Java);
-  tables continuing across pages are merged, merged cells are not duplicated,
-  and header-only-gridline tables get their columns rebuilt
-- **AI prompt**: explicitly instructs to keep existing tables unchanged
+- 📄 **Documents to Markdown**: Word, Excel, PowerPoint, PDF, Apple Keynote/Numbers, EPUB and more, as plain text you can read, search or hand to an AI
+- 📊 **Tables preserved**: tables in Word, Excel and PDF become Markdown tables with every number intact, statements and reports included
+- 📖 **Novel e-books**: a txt/epub novel becomes a vertical or horizontal EPUB, with volumes and chapters detected and a contents page; books of a thousand chapters open fine. The vertical edition uses corner-bracket quotes and upright Latin letters and digits, suited to e-paper readers
+- 🀄 **Simplified/Traditional Chinese**: any output can go Simplified → Traditional (optionally with Taiwan wording) or Traditional → Simplified; a document already in the target script is left alone
+- 🈶 **No garbled Chinese**: Big5, GBK, UTF-16 and other encodings are detected automatically
+- 🔒 **Private**: plain extraction by default, with no API key and no network; when you want AI cleanup, a local Ollama model works too
 
 <img src="docs/screenshots/app-preview.png" width="520" alt="Post-conversion preview: a PDF statement table stays a real table in Markdown">
 
-Post-conversion preview (desktop app): the transaction table from a PDF statement
-is still a table after conversion. The statement above is synthetic; merchant names
-and amounts are fictional.
+<sub>Post-conversion preview: the transactions in a PDF statement are still a table after conversion (synthetic statement; merchants and amounts are made up)</sub>
 
-### Privacy and Security
+## How to use
 
-| Option | Effect |
-|--------|--------|
-| `--ai none` | Zero API keys, zero cloud — local extraction only |
-| `--ai ollama` | Local Ollama inference, documents stay on your machine |
-| `--ai gemini` / `--ai groq` | Cloud inference, higher quality |
+1. Open the app and drop files or a whole folder into the window (or click Choose Files)
+2. Pick where the output goes: next to the source, the Desktop, or a folder of your choice
+3. Pick the format: Markdown, EPUB, both, or vertical Chinese novel EPUB; add Chinese conversion if you need it
+4. Click Convert, then preview the result right in the app
 
-Other safeguards:
-- **Atomic writes** — temp file + `os.replace()`, no partial output
-- **Secret isolation** — API keys in `.env` only, startup validation
-- **OOM protection** — PDF vision defaults to 15 pages max
-- **JSON fallback** — if AI returns invalid JSON, degrades to raw text
+Your choices are remembered for next time.
+
+## Supported formats
+
+| Format | Notes |
+|--------|-------|
+| PDF | Text-based PDFs, tables become Markdown tables; scanned PDFs need AI (see [Command line](#command-line)) |
+| Word (DOCX / DOC) | Tables included |
+| Excel (XLSX / XLS), CSV | One section per sheet |
+| PowerPoint (PPTX / PPT) | One section per slide, with speaker notes |
+| Apple Keynote / Numbers / Pages | Recent Pages files must be exported to PDF from Pages first |
+| EPUB | One section per chapter, with title and author |
+| TXT / Markdown | Encoding detected automatically |
+| DXF | Text annotations and dimensions from AutoCAD drawings |
+| JSONL | Claude Code session transcripts |
+
+DOC and PPT use tools built into macOS; on Windows they need LibreOffice. DRM-protected e-books can't be converted.
 
 ---
 
-## Advanced Reference
+What follows is for command-line users and developers.
 
-### CLI Options
+## Command line
+
+### Install
+
+```bash
+git clone https://github.com/notoriouslab/doc-cleaner.git && cd doc-cleaner
+pip install -r requirements.txt
+```
+
+### Common examples
+
+```bash
+# A whole folder to Markdown (plain extraction, no API key), written to ./output/
+python cleaner.py --input ./documents/ --ai none
+
+# A Simplified Chinese novel as a Traditional vertical e-book
+python cleaner.py --input novel.txt --format vertical --zh s2twp
+
+# Markdown and EPUB together
+python cleaner.py --input report.docx --ai none --format both
+
+# See what would be processed, without writing anything
+python cleaner.py --input ./documents/ --dry-run --verbose
+
+# AI cleanup in the cloud (Gemini; put GEMINI_API_KEY in .env first)
+python cleaner.py --input statement.pdf --ai gemini
+
+# AI cleanup with local Ollama (the document never leaves your machine)
+python cleaner.py --input statement.pdf --ai ollama
+```
+
+### Options
 
 ```
 python cleaner.py [options]
@@ -243,9 +125,11 @@ python cleaner.py [options]
   --version         Version info
 ```
 
-**Chinese conversion:** text already in the target script (Simplified → Traditional chosen for a Traditional document, say) is left alone, so Taiwan wording never rewrites its words (文件 → 檔案).
+**Exit codes:** `0` success · `1` partial failure · `2` config error
 
-**Correction dictionary:** OpenCC sometimes gets a proper noun wrong (无面人 → 無麵人). Put the right form in a plain-text file and pass it with `--zh-dict`. The dictionary joins OpenCC's segmentation and conversion, so an entry applies only where the text segments into it (never inside a longer word that contains it), ahead of the built-in list and OpenCC's own dictionaries; the left column may also be the wrong Traditional result (`無麵人<Tab>無面人`). A built-in list, `output/s2t_fixes.txt` (about 200 entries from OpenCC fixes made after 1.4.1, OpenCC issues and reader reports, each checked against two full-length novels), applies to every Simplified-to-Traditional conversion.
+### Correction dictionary for Chinese conversion
+
+OpenCC sometimes gets a proper noun wrong (无面人 → 無麵人). Put the right form in a plain-text file and pass it with `--zh-dict`:
 
 ```
 # Lord of the Mysteries
@@ -253,9 +137,39 @@ python cleaner.py [options]
 黑面草	黑面草
 ```
 
-**Exit codes:** `0` = success · `1` = partial failure · `2` = config error
+An entry applies only where the text segments into it, never inside a longer word that contains it, and wins over the built-in list and OpenCC's own dictionaries; the left column may also be the wrong Traditional result (`無麵人<Tab>無面人`). Simplified → Traditional also applies a built-in list, `output/s2t_fixes.txt` (about 200 entries from upstream OpenCC fixes, issues and reader reports, each checked against two full-length novels).
 
-### Configuration (config.json)
+### Optional components
+
+Table extraction is built in and needs nothing extra. These are only for specific cases:
+
+```bash
+pip install opendataloader-pdf   # layout reconstruction for long-form PDFs (needs Java 11+)
+pip install pdf2image            # scanned PDFs sent to AI as images (also needs poppler: brew install poppler)
+pip install pikepdf              # encrypted PDFs
+pip install python-pptx ezdxf    # PPTX, DXF
+```
+
+## AI cleanup (optional)
+
+The default `--ai none` only extracts text. When you want AI to rework the layout or read a scanned file, pick a cloud or a local model:
+
+| Option | Effect |
+|--------|--------|
+| `--ai none` | No API key, no network, local extraction only |
+| `--ai ollama` | Local Ollama inference; the document stays offline |
+| `--ai gemini` / `--ai groq` | Cloud inference, higher quality |
+
+**The cheap way:** convert everything with `--ai none`, check the log for scanned files, and run AI on those alone.
+
+### Configuration
+
+```bash
+cp config.example.json config.json
+cp .env.example .env     # put GEMINI_API_KEY, GROQ_API_KEY, PDF_PASSWORD in .env
+```
+
+API keys belong in `.env` only, never in `config.json`; this is checked at startup.
 
 ```jsonc
 {
@@ -282,25 +196,9 @@ python cleaner.py [options]
 }
 ```
 
-**Secret management:** API keys belong in `.env`, **never** in `config.json`. Validated at startup.
+### Prompts
 
-```bash
-# .env example
-GEMINI_API_KEY=...
-GROQ_API_KEY=...
-PDF_PASSWORD=...
-```
-
-### Custom AI Prompt Templates
-
-doc-cleaner includes 2 templates:
-
-| File | Purpose |
-|------|---------|
-| `prompts/default.txt` | General document cleaning |
-| `prompts/finance.txt` | Bank statements, financial reports |
-
-**Create your own:** in `prompts/`, AI must output JSON:
+Built in: `prompts/default.txt` (general) and `prompts/finance.txt` (statements and financial reports). To add your own, put a `.txt` in `prompts/` that asks the AI for this JSON:
 
 ```json
 {
@@ -311,97 +209,102 @@ doc-cleaner includes 2 templates:
 }
 ```
 
-### Ollama Model Recommendations
+### Choosing an Ollama model
 
-Table reconstruction is demanding; small models struggle. If your machine has resources, qwen3.5 series natively supports vision:
+Rebuilding tables is hard for small models. If you have the resources, the qwen3.5 family reads images natively:
 
-| Model | Size | Vision | Tables | CJK | Notes |
-|-------|------|--------|--------|-----|-------|
+| Model | Size | Vision | Table rebuild | Chinese | Recommendation |
+|-------|------|--------|---------------|---------|----------------|
 | `qwen3.5:27b` | 17 GB | ✓ | Good | Excellent | Best results |
-| `qwen3.5:9b` | 6.6 GB | ✓ | Fair | Good | **Default**, balanced |
-| `qwen3.5:4b` | 3.4 GB | ✓ | Poor | Fair | Lightweight |
-| `qwen3:30b` | 19 GB | — | Good | Excellent | MoE, fast, no vision |
+| `qwen3.5:9b` | 6.6 GB | ✓ | Fair | Good | **Default**, best balance |
+| `qwen3.5:4b` | 3.4 GB | ✓ | Poor | Fair | Light, tables struggle |
+| `qwen3:30b` | 19 GB | — | Good | Excellent | Fast MoE, no vision |
 
-**Recommendation:** `qwen3.5:9b` handles scanned PDFs; `qwen3:30b` for fast inference on native-text-only. 8GB RAM users should use `--ai gemini` or `--ai none`.
+On an 8 GB machine, use `--ai gemini` or `--ai none`.
 
-### Supported Formats Reference
+### Boilerplate removal
 
-| Format | Parser | Tables | Notes |
-|--------|--------|--------|-------|
-| **PDF (native)** | PyMuPDF find_tables() / opendataloader-pdf | pipe tables | find_tables needs no extra install; ODL needs Java |
-| **PDF (scanned)** | pdf2image → AI vision | AI rebuild | Needs poppler (optional) |
-| **PDF (encrypted)** | pikepdf | pipe tables | Optional |
-| **DOCX** | python-docx | pipe tables | Cross-platform |
-| **XLSX / XLS** | pandas + xlrd | pipe tables | All sheets |
-| **CSV** | pandas | pipe tables | Auto-encoding detection |
-| **PPTX** | python-pptx | pipe tables | Slides + speaker notes |
-| **PPT** | macOS textutil / LibreOffice | — | macOS built-in; Windows needs LibreOffice |
-| **DOC** | macOS textutil / LibreOffice | — | macOS built-in; Windows needs LibreOffice |
-| **DXF** | ezdxf | — | Engineering: annotations, dimensions |
-| **TXT / MD** | stdlib | — | Big5/CP950/UTF-16 |
-| **JSONL** | built-in | — | Claude Code session transcript → Markdown |
-| **NUMBERS** | numbers-parser | pipe tables | Apple spreadsheet, one section per table |
-| **KEY** | keynote-parser | — | Apple Keynote, one section per slide (IWA) |
-| **PAGES** | QuickLook PDF | — | Apple Pages; modern files need Export → PDF first |
-| **EPUB** | built-in (lxml) | — | E-book, one section per chapter, with title/author |
+Statements often carry fixed risk disclosures and legal notices. Remove them with regular expressions in `config.json`:
 
----
+| Setting | Behavior | For |
+|---------|----------|-----|
+| `ad_truncation_patterns` | Cut everything after the first match | Legal notices at the end |
+| `ad_strip_patterns` | Remove only the matching paragraph | Marketing text in the middle |
 
-## Integration & Ecosystem
+A truncation that would remove more than 70% of the content is skipped with a warning; every pattern is validated at startup.
 
-### AI Agent Frameworks
+## How it works
 
-doc-cleaner is a standard CLI — any AI agent framework can shell-call it. Ships with `SKILL.md` for [OpenClaw](https://openclaw.ai/).
+### PDF routing
+
+doc-cleaner first checks whether a PDF has tables, then picks a method by content:
+
+| Case | Signal | Handling |
+|------|--------|----------|
+| **Has tables** | `find_tables()` finds a table | Built-in table extraction, Markdown tables out |
+| **Text-based** (no tables) | char density ≥8, garbled <5%, short lines ≤70% | opendataloader-pdf layout reconstruction, or direct extraction |
+| **Fragmented** (no tables) | short lines >70% | opendataloader-pdf reconstruction, or AI vision plus text |
+| **Scanned** | char density <8 | Rendered to images for AI |
+
+PDFs with tables never go to opendataloader-pdf: in testing it collapsed the multi-column layout of statements into a single cell. The built-in extraction merges a table that runs across pages, doesn't repeat merged-cell values, and rebuilds the columns of tables ruled only around the header.
+
+### Safety
+
+- **Atomic writes**: a temporary file then `os.replace()`, so no half-written output
+- **No overwrites**: an existing output of the same name gets `_1`, `_2` instead
+- **Secrets kept apart**: API keys live only in `.env`, checked at startup
+- **Memory guard**: PDF vision mode reads at most 15 pages by default (adjustable)
+- **AI fallback**: a malformed AI response falls back to the raw text
+
+See [SECURITY.md](SECURITY.md) for the security policy.
+
+## Integration
+
+### AI agents
+
+doc-cleaner is a standard CLI any agent framework can call through the shell; `SKILL.md` is included for [OpenClaw](https://openclaw.ai/). `--summary` prints a JSON summary:
 
 ```bash
-# Agent example: process + JSON summary
 python cleaner.py --input document.pdf --ai none --summary
 ```
 
-`--summary` output:
 ```json
 {"version":"1.8.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
-### notoriouslab Pipeline
+### Other notoriouslab tools
 
 ```
-gmail-statement-fetcher  →  Auto-fetch PDFs from Gmail
+gmail-statement-fetcher  →  downloads PDF statements from Gmail
           ↓
     doc-cleaner          →  PDF/DOCX/XLSX → structured Markdown
           ↓
-   personal-cfo          →  Monthly audit + retirement planning (in development)
+   personal-cfo          →  monthly audit + retirement glide path (in development)
 ```
 
-Each tool stands alone; together they form a complete personal finance pipeline.
+Each tool works on its own; chained together they automate personal finance end to end.
 
 ---
 
 ## Contributing
 
-The easiest contributions:
+The easiest ways to help:
 
-1. **Add ad regex patterns** for your bank — add rules to `config.example.json`
-2. **Add prompt templates** — create a `.txt` file in `prompts/`
-3. **Report encoding issues** — include anonymized samples and logs
+1. **Add boilerplate patterns**: your bank's truncation/removal rules in `config.example.json`
+2. **Add a prompt template**: a new `.txt` in `prompts/`
+3. **Report encoding problems**: attach an anonymized sample and the log
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
-
----
 
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=notoriouslab/doc-cleaner&type=Date)](https://star-history.com/#notoriouslab/doc-cleaner&Date)
 
----
-
 ## License
 
 This project's code is licensed under **MIT**.
 
-### Bundled open-source libraries
-
-doc-cleaner stands on these libraries; listed honestly with their licenses:
+### Open-source libraries used
 
 | Library | Role | License |
 |---------|------|---------|
