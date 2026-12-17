@@ -227,7 +227,8 @@ python cleaner.py [options]
   --ai              gemini | groq | ollama | none (default: config or gemini)
   --password        PDF decryption password (overrides .env and config)
   --summary         Output JSON summary to stdout (for scripts/agents)
-  --format, -f      Output format: md (default) | epub | both (both Markdown and EPUB)
+  --format, -f      Output format: md (default) | epub (one file per chapter, with contents)
+                    | both (both Markdown and EPUB)
                     | vertical (vertical Chinese novel EPUB, written as <name>_直排.epub, no AI)
   --zh MODE         Chinese conversion for any format (needs opencc): s2t Simplified to Traditional (glyphs only)
                     | s2twp also Taiwan wording (软件 → 軟體) | t2s Traditional to Simplified

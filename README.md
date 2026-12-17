@@ -224,7 +224,7 @@ python cleaner.py [選項]
   --ai              gemini | groq | ollama | none（預設：config 或 gemini）
   --password        PDF 解密密碼（優先於 .env 和 config）
   --summary         輸出 JSON 摘要到 stdout（供腳本/Agent 解析）
-  --format, -f      輸出格式：md (預設) | epub | both (同時產出 Markdown 與 EPUB)
+  --format, -f      輸出格式：md (預設) | epub (依章節分檔、附目錄) | both (同時產出 Markdown 與 EPUB)
                     | vertical (直排小說 EPUB，輸出 <檔名>_直排.epub，不經 AI)
   --zh MODE         中文轉換（需 opencc），所有格式皆可用：s2t 簡體轉繁體（只換字形）
                     | s2twp 簡體轉繁體並改用台灣用語（软件→軟體）| t2s 繁體轉簡體

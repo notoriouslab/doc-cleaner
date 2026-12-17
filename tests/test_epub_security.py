@@ -42,6 +42,11 @@ class TestXmlEscape:
         assert _xml_escape(None) == "None"
 
 
+def _text_pages(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        return [zf.read(n).decode("utf-8") for n in zf.namelist() if n.startswith("OEBPS/text/")]
+
+
 class TestArchiveStructure:
     def test_mimetype_first_and_stored(self):
         data = create_epub_archive("書名", "<p>內容</p>")
@@ -67,10 +72,12 @@ class TestArchiveStructure:
             ET.fromstring(text)
 
     def test_body_content_via_renderer_escaped(self):
-        data = render_raw_epub("# 標題\n\n<script>alert(1)</script> & ]]>", "檔名.pdf")
-        body = _read_member(data, "OEBPS/text/content.xhtml")
-        assert "<script>" not in body
-        ET.fromstring(body)
+        data = render_raw_epub("## 標題\n\n<script>alert(1)</script> & ]]>", "檔名.pdf")
+        pages = _text_pages(data)
+        assert len(pages) == 2  # the heading opens a file of its own
+        for body in pages:
+            assert "<script>" not in body
+            ET.fromstring(body)
 
 
 class TestPathologicalInput:
@@ -78,8 +85,8 @@ class TestPathologicalInput:
         nasty = "行一\x00\ud800" + ("長" * 100000) + "\n\n| a\x01 | b |\n|---|---|\n| \x0b | x |"
         data = render_raw_epub(nasty, "壞\x00檔\ud800.pdf")
         assert zipfile.is_zipfile(io.BytesIO(data))
-        body = _read_member(data, "OEBPS/text/content.xhtml")
-        ET.fromstring(body)
+        for body in _text_pages(data):
+            ET.fromstring(body)
 
     def test_non_str_title_and_tags(self):
         data = create_epub_archive(12345, "<p>x</p>", tags=[1, None, "ok"])

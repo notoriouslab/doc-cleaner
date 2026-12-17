@@ -191,9 +191,205 @@ def markdown_to_xhtml(text):
     return fallback_markdown_to_xhtml(text)
 
 
-def create_epub_archive(title, content_html, summary="", tags=None, source_path="", language="zh-TW"):
+# ── splitting into files ────────────────────────────────────────────────────────
+#
+# A reader opens one spine file at a time, and a whole book in one XHTML file
+# (14 MB for a 1,400-chapter novel) is more than Apple Books will open. The
+# Markdown is cut into one file per section:
+#
+# - A novel (chapter lines such as 第12章 / 番外, as bare text or as the `##`
+#   headings of a parsed EPUB) is cut where the vertical novel EPUB cuts it,
+#   from the same split_book, so both have the same volumes and chapters.
+# - Other Markdown is cut at its `#` and `##` headings.
+# - A part still over _MAX_PART_BYTES is cut again between paragraphs.
+#
+# Only the structure comes from split_book; every file holds the original
+# Markdown lines, so tables, lists and code render as before. Cuts never fall
+# inside a code block, a table or a list.
+
+_MAX_PART_BYTES = 250_000
+_MD_HEADING_RE = re.compile(r"^(#{1,2})\s+(.*)$")
+_NOVEL_MIN_CHAPTERS = 2
+# Line breaks str.splitlines() knows beyond \n and \r. The renderer splits on
+# them, so they are made \n first: the cutter and the renderer see the same lines.
+_OTHER_LINE_BREAKS_RE = re.compile("[\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+_NOVEL_HEADING_SHARE = 0.5
+
+
+class _Section:
+    def __init__(self, title, level, lines):
+        self.title = title        # plain text, for the contents
+        self.level = level        # 1: groups the level-2 sections after it
+        self.lines = lines        # Markdown, heading line included
+
+
+def _md_heading_lines(lines):
+    """Indexes of `#` / `##` heading lines outside code blocks."""
+    heads, fence = [], False
+    for i, line in enumerate(lines):
+        if line.strip().startswith("```"):
+            fence = not fence
+        elif not fence and _MD_HEADING_RE.match(line):
+            heads.append(i)
+    return heads
+
+
+def _novel_sections(markdown_text, md_heads, lines):
+    """Sections from split_book, or None when the text is not a novel."""
+    from output import vertical  # imported here: output.vertical imports this module
+
+    if md_heads:
+        # Markdown headings make it a novel only when they are chapter lines
+        # (a parsed EPUB), never because some paragraph reads 第三章 …
+        h2 = [lines[i][3:].strip() for i in md_heads if lines[i].startswith("## ")]
+        novel = [t for t in h2 if vertical._is_chapter_line(t) or vertical._is_volume_line(t)]
+        if len(h2) < 2 or len(novel) < _NOVEL_HEADING_SHARE * len(h2):
+            return None
+    book = vertical.split_book(markdown_text, "")
+    if len([c for c in book.found if c.start is not None]) < _NOVEL_MIN_CHAPTERS:
+        return None
+    fenced = _fenced(lines)
+    if any(c.start in fenced for c in book.found) or book.taken & fenced:
+        return None               # split_book cannot see code blocks: cut at headings instead
+
+    kept = {id(c) for c in book.chapters()}
+    volume_of = {}
+    for vol in book.volumes:
+        if vol.name is not None and vol.chapters:
+            volume_of[id(vol.chapters[0])] = vol.name
+    starts = [c.start for c in book.found] + [len(lines)]
+    sections = []
+    preamble = [ln for j, ln in enumerate(lines[:starts[0]]) if j not in book.taken]
+    for k, chapter in enumerate(book.found):
+        if id(chapter) not in kept:
+            # A contents listing the text carries: its listing lines go, any
+            # other text (a note such as 本書由…整理) stays where it was.
+            rest = [ln for j, ln in enumerate(lines[chapter.start + 1:starts[k + 1]], chapter.start + 1)
+                    if j not in book.taken and not _listing_line(vertical, ln)]
+            (sections[-1].lines if sections else preamble).extend(rest)
+            continue
+        if id(chapter) in volume_of:
+            name = volume_of[id(chapter)]
+            sections.append(_Section(name, 1, [f"# {name}"]))
+        body = [ln for j, ln in enumerate(lines[chapter.start + 1:starts[k + 1]], chapter.start + 1)
+                if j not in book.taken]
+        sections.append(_Section(chapter.title, 2, [f"## {chapter.title}"] + body))
+    return preamble, sections
+
+
+def _listing_line(vertical, line):
+    text = line.strip().lstrip("#").strip()
+    return vertical._is_chapter_line(text) or vertical._is_volume_line(text)
+
+
+def _heading_sections(lines, md_heads):
+    """Sections at `#` / `##` headings; a lone leading `#` is the title."""
+    level_one = [i for i in md_heads if lines[i].startswith("# ")]
+    if len(level_one) == 1 and md_heads[0] == level_one[0]:
+        md_heads = md_heads[1:]       # the document title stays on the first page
+        level_one = []
+    preamble = lines[:md_heads[0]] if md_heads else lines
+    sections = []
+    for k, i in enumerate(md_heads):
+        end = md_heads[k + 1] if k + 1 < len(md_heads) else len(lines)
+        marks, title = _MD_HEADING_RE.match(lines[i]).groups()
+        sections.append(_Section(title.strip(), 1 if marks == "#" and level_one else 2, lines[i:end]))
+    return preamble, sections
+
+
+def _split_sections(markdown_text):
+    """(preamble lines, [_Section]) for the Markdown of a document."""
+    from output.vertical import raw_lines
+
+    markdown_text = _OTHER_LINE_BREAKS_RE.sub("\n", markdown_text)
+    lines = raw_lines(markdown_text)
+    md_heads = _md_heading_lines(lines)
+    return _novel_sections(markdown_text, md_heads, lines) or _heading_sections(lines, md_heads)
+
+
+def _fenced(lines):
+    """Indexes of lines inside a code block, fences included."""
+    inside, fence = set(), False
+    for i, line in enumerate(lines):
+        if line.strip().startswith("```"):
+            inside.add(i)
+            fence = not fence
+        elif fence:
+            inside.add(i)
+    return inside
+
+
+def _cut_points_ok(lines):
+    """For each line, whether a file may start at it (outside code, tables, lists)."""
+    ok, fence = [], False
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        prev = lines[i - 1].strip() if i else ""
+        inside = (fence or stripped.startswith("|") or prev.startswith("|")
+                  or re.match(r"^([*\-+]|\d+\.)\s", stripped) is not None)
+        ok.append(not inside)
+        if stripped.startswith("```"):
+            fence = not fence
+    return ok
+
+
+_TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*(:?-+:?\s*\|?\s*)+$")
+
+
+def _size(line):
+    return len(line.encode("utf-8", "replace")) + 1  # a lone surrogate counts, never raises
+
+
+def _cut_by_size(lines):
+    """Split Markdown lines into parts of at most about _MAX_PART_BYTES.
+
+    Cuts fall between blocks. A table, list or code block too big for one file
+    (twice the limit) is cut inside as well, between rows, items or lines: the
+    next part repeats the table's header rows, or reopens the code block.
+    """
+    ok = _cut_points_ok(lines)
+    parts, current, size = [], [], 0
+    fence = None          # the opening line while inside a code block
+    table = []            # the rows of the table being read, up to its header
+    for i, line in enumerate(lines):
+        n = _size(line)
+        stripped = line.strip()
+        closing = fence is not None and stripped.startswith("```")
+        if current and size + n > _MAX_PART_BYTES and ok[i]:
+            parts.append(current)
+            current, size = [], 0
+        elif current and size + n > 2 * _MAX_PART_BYTES and not closing:
+            carry = []
+            if fence is not None:
+                current.append("```")
+                carry = [fence]
+            elif stripped.startswith("|") and len(table) == 2:
+                carry = list(table)
+            parts.append(current)
+            current, size = carry, sum(_size(ln) for ln in carry)
+        current.append(line)
+        size += n
+        if stripped.startswith("```"):
+            fence = None if fence is not None else line
+        elif fence is None:
+            if not stripped.startswith("|"):
+                table = []
+            elif not table or (len(table) == 1 and _TABLE_SEPARATOR_RE.match(stripped)):
+                table.append(line)
+    if current:
+        parts.append(current)
+    return parts
+
+
+def create_epub_archive(title, content_html="", summary="", tags=None, source_path="", language="zh-TW",
+                        content_md=None):
     """
     Generate the EPUB binary data as a zip archive in memory.
+
+    With `content_md` (Markdown) the document is split into one file per
+    heading (see _split_sections) and the contents list those headings;
+    `content_html` is then ignored. Without it, `content_html` goes into the
+    first file as is.
     """
     epub_buf = io.BytesIO()
     
@@ -220,14 +416,70 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
 
         esc_title = xml_esc(title)
         
-        # 3. OEBPS/content.opf
+        lang = xml_esc(language)
+
+        def page(page_title, body_html):
+            return (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<!DOCTYPE html>\n'
+                f'<html xmlns="http://www.w3.org/1999/xhtml" lang="{lang}" xml:lang="{lang}">\n'
+                '<head>\n'
+                f'  <title>{xml_esc(page_title)}</title>\n'
+                '  <meta charset="utf-8" />\n'
+                '  <link rel="stylesheet" href="../styles.css" type="text/css" />\n'
+                '</head>\n'
+                '<body>\n'
+                '  <section class="chapter">\n'
+                f'    {body_html}\n'
+                '  </section>\n'
+                '</body>\n'
+                '</html>'
+            )
+
+        # Split the document: the first file holds the title, the metadata and
+        # what comes before the first heading; then one file per heading, and a
+        # part too long for one file continues in the next.
+        parts = []        # (manifest id, href, page title, body html)
+        toc = []          # [label, href, [(label, href), ...]]
+        if content_md is not None:
+            preamble, sections = _split_sections(content_md)
+            pre_chunks = _cut_by_size(preamble) or [[]]
+            first_html = markdown_to_xhtml("\n".join(pre_chunks[0]))
+            pieces = [(None, 0, chunk) for chunk in pre_chunks[1:]]
+            for sec in sections:
+                pieces += [(sec if k == 0 else None, sec.level, chunk)
+                           for k, chunk in enumerate(_cut_by_size(sec.lines))]
+            group = None
+            for n, (sec, level, chunk) in enumerate(pieces, 1):
+                href = f"text/s{n:05d}.xhtml"
+                parts.append((f"s{n:05d}", href, sec.title if sec else title,
+                              markdown_to_xhtml("\n".join(chunk))))
+                if sec is None:
+                    continue
+                entry = [sec.title, href, []]
+                if level == 1:
+                    toc.append(entry)
+                    group = entry
+                elif group is not None:
+                    group[2].append((sec.title, href))
+                else:
+                    toc.append(entry)
+        else:
+            first_html = content_html
+
+        # 3. OEBPS/content.opf (the contents page is not a reading page: a
+        # reader shows it from its own menu, and a long one would open the book)
+        manifest = "".join(
+            f'    <item id="{mid}" href="{href}" media-type="application/xhtml+xml"/>\n'
+            for mid, href, _, _ in parts)
+        spine = "".join(f'    <itemref idref="{mid}"/>\n' for mid, _, _, _ in parts)
         content_opf = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="pub-id" version="3.0">\n'
             '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
             f'    <dc:identifier id="pub-id">urn:uuid:{book_uuid}</dc:identifier>\n'
             f'    <dc:title>{esc_title}</dc:title>\n'
-            f'    <dc:language>{xml_esc(language)}</dc:language>\n'
+            f'    <dc:language>{lang}</dc:language>\n'
             '    <dc:creator id="creator">doc-cleaner</dc:creator>\n'
             f'    <meta property="dcterms:modified">{modified_time}</meta>\n'
             '  </metadata>\n'
@@ -235,23 +487,48 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
             '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>\n'
             '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>\n'
             '    <item id="content" href="text/content.xhtml" media-type="application/xhtml+xml"/>\n'
+            f'{manifest}'
             '    <item id="css" href="styles.css" media-type="text/css"/>\n'
             '  </manifest>\n'
             '  <spine toc="ncx">\n'
-            '    <itemref idref="nav"/>\n'
             '    <itemref idref="content"/>\n'
+            f'{spine}'
             '  </spine>\n'
             '</package>'
         )
         zf.writestr("OEBPS/content.opf", content_opf)
-        
+
         # 4. OEBPS/toc.ncx
+        play = 1
+        points = [
+            '    <navPoint id="navpoint-1" playOrder="1">\n'
+            f'      <navLabel><text>{esc_title}</text></navLabel>\n'
+            '      <content src="text/content.xhtml"/>\n'
+            '    </navPoint>\n'
+        ]
+        for label, href, kids in toc:
+            play += 1
+            own = play
+            inner = ""
+            for kid_label, kid_href in kids:
+                play += 1
+                inner += (f'      <navPoint id="navpoint-{play}" playOrder="{play}">'
+                          f'<navLabel><text>{xml_esc(kid_label)}</text></navLabel>'
+                          f'<content src="{kid_href}"/></navPoint>\n')
+            points.append(
+                f'    <navPoint id="navpoint-{own}" playOrder="{own}">\n'
+                f'      <navLabel><text>{xml_esc(label)}</text></navLabel>\n'
+                f'      <content src="{href}"/>\n'
+                f'{inner}'
+                '    </navPoint>\n'
+            )
+        depth = 2 if any(kids for _, _, kids in toc) else 1
         toc_ncx = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">\n'
             '  <head>\n'
             f'    <meta name="dtb:uid" content="urn:uuid:{book_uuid}"/>\n'
-            '    <meta name="dtb:depth" content="1"/>\n'
+            f'    <meta name="dtb:depth" content="{depth}"/>\n'
             '    <meta name="dtb:totalPageCount" content="0"/>\n'
             '    <meta name="dtb:maxPageNumber" content="0"/>\n'
             '  </head>\n'
@@ -259,28 +536,25 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
             f'    <text>{esc_title}</text>\n'
             '  </docTitle>\n'
             '  <navMap>\n'
-            '    <navPoint id="navpoint-1" playOrder="1">\n'
-            '      <navLabel>\n'
-            '        <text>Table of Contents</text>\n'
-            '      </navLabel>\n'
-            '      <content src="nav.xhtml"/>\n'
-            '    </navPoint>\n'
-            '    <navPoint id="navpoint-2" playOrder="2">\n'
-            '      <navLabel>\n'
-            f'        <text>{esc_title}</text>\n'
-            '      </navLabel>\n'
-            '      <content src="text/content.xhtml"/>\n'
-            '    </navPoint>\n'
+            f'{"".join(points)}'
             '  </navMap>\n'
             '</ncx>'
         )
         zf.writestr("OEBPS/toc.ncx", toc_ncx)
-        
+
         # 5. OEBPS/nav.xhtml
+        nav_items = [f'      <li><a href="text/content.xhtml">{esc_title}</a></li>\n']
+        for label, href, kids in toc:
+            if kids:
+                sub = "".join(f'          <li><a href="{h}">{xml_esc(lb)}</a></li>\n' for lb, h in kids)
+                nav_items.append(f'      <li><a href="{href}">{xml_esc(label)}</a>\n'
+                                 f'        <ol>\n{sub}        </ol>\n      </li>\n')
+            else:
+                nav_items.append(f'      <li><a href="{href}">{xml_esc(label)}</a></li>\n')
         nav_xhtml = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<!DOCTYPE html>\n'
-            f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{xml_esc(language)}" xml:lang="{xml_esc(language)}">\n'
+            f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{lang}" xml:lang="{lang}">\n'
             '<head>\n'
             f'  <title>{esc_title} - Table of Contents</title>\n'
             '  <meta charset="utf-8" />\n'
@@ -290,14 +564,14 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
             '  <nav epub:type="toc" id="toc">\n'
             '    <h1>Table of Contents</h1>\n'
             '    <ol>\n'
-            f'      <li><a href="text/content.xhtml">{esc_title}</a></li>\n'
+            f'{"".join(nav_items)}'
             '    </ol>\n'
             '  </nav>\n'
             '</body>\n'
             '</html>'
         )
         zf.writestr("OEBPS/nav.xhtml", nav_xhtml)
-        
+
         # 6. OEBPS/styles.css
         styles_css = (
             'body {\n'
@@ -410,9 +684,9 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
         )
         zf.writestr("OEBPS/styles.css", styles_css)
         
-        # 7. OEBPS/text/content.xhtml
+        # 7. OEBPS/text/content.xhtml, then the split parts
         body_parts = [f"<h1>{esc_title}</h1>"]
-        
+
         if summary or source_path or tags:
             body_parts.append('<div class="metadata-block">')
             if source_path:
@@ -426,29 +700,12 @@ def create_epub_archive(title, content_html, summary="", tags=None, source_path=
                 tag_spans = "".join(f'<span class="tag">{xml_esc(t)}</span>' for t in tags)
                 body_parts.append(f'  <div class="metadata-value">{tag_spans}</div>')
             body_parts.append('</div>')
-            
-        body_parts.append(content_html)
-        
-        content_xhtml_body = "\n".join(body_parts)
-        
-        content_xhtml = (
-            '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<!DOCTYPE html>\n'
-            f'<html xmlns="http://www.w3.org/1999/xhtml" lang="{xml_esc(language)}" xml:lang="{xml_esc(language)}">\n'
-            '<head>\n'
-            f'  <title>{esc_title}</title>\n'
-            '  <meta charset="utf-8" />\n'
-            '  <link rel="stylesheet" href="../styles.css" type="text/css" />\n'
-            '</head>\n'
-            '<body>\n'
-            f'  <section class="chapter">\n'
-            f'    {content_xhtml_body}\n'
-            '  </section>\n'
-            '</body>\n'
-            '</html>'
-        )
-        zf.writestr("OEBPS/text/content.xhtml", content_xhtml)
-        
+
+        body_parts.append(first_html)
+        zf.writestr("OEBPS/text/content.xhtml", page(title, "\n".join(body_parts)))
+        for _, href, page_title, body_html in parts:
+            zf.writestr(f"OEBPS/{href}", page(page_title, body_html))
+
     return epub_buf.getvalue()
 
 
@@ -459,10 +716,9 @@ def render_ai_epub(data, filename, source_path=None, language="zh-TW"):
     refined_markdown = data.get("refined_markdown") or ""
     tags = data.get("tags") or []
     
-    content_html = markdown_to_xhtml(refined_markdown)
     return create_epub_archive(
         title=title,
-        content_html=content_html,
+        content_md=refined_markdown,
         summary=summary,
         tags=tags,
         source_path=source_path or filename,
@@ -472,10 +728,9 @@ def render_ai_epub(data, filename, source_path=None, language="zh-TW"):
 
 def render_raw_epub(text, filename, source_path=None, language="zh-TW"):
     """Render raw extracted text to EPUB byte content."""
-    content_html = markdown_to_xhtml(text)
     return create_epub_archive(
         title=filename,
-        content_html=content_html,
+        content_md=text,
         summary="Raw extraction",
         tags=[],
         source_path=source_path or filename,

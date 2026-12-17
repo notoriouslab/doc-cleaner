@@ -61,8 +61,10 @@ class TestJsonlRegression:
         # Body must contain the transcript, NOT the YAML frontmatter
         import xml.etree.ElementTree as ET
         with zipfile.ZipFile(out_path) as zf:
-            body = zf.read("OEBPS/text/content.xhtml").decode("utf-8")
-        ET.fromstring(body)
+            pages = [zf.read(n).decode("utf-8") for n in zf.namelist() if n.startswith("OEBPS/text/")]
+        for page in pages:
+            ET.fromstring(page)
+        body = "".join(pages)  # split at the transcript's headings
         assert "測試訊息內容" in body
         assert "pubDate:" not in body and "sourcePath:" not in body
 
