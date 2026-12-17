@@ -41,7 +41,11 @@ requires = [
     # GUI
     "pywebview==6.2.1",
     # PDF / document parsing
-    "PyMuPDF>=1.23.0",
+    # Capped below 2: 2.x turns on layout analysis in find_tables by default,
+    # which crashed (segfault) on a real budget PDF, changed the tables of 5
+    # of 17 other PDFs, and pulls in onnxruntime (Windows msi 64 -> 118 MB).
+    # The table pipeline is tuned on 1.28.2.
+    "PyMuPDF>=1.23.0,<2",
     "python-docx>=0.8.11",
     # Spreadsheets — pandas pinned for cross-arch determinism (D3)
     "pandas==2.2.3",
