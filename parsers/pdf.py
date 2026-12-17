@@ -13,6 +13,7 @@ import re
 import sys
 import shutil
 import logging
+import tempfile
 import subprocess
 from dataclasses import dataclass, field
 
@@ -129,10 +130,16 @@ def clean_odl_output(text):
     return text.strip()
 
 
-def _collect_odl_output(filepath):
-    """Read and clean up the .md + _images/ side-effects ODL writes beside the input."""
-    stem = os.path.splitext(filepath)[0]
-    md_path = stem + ".md"
+def _collect_odl_output(filepath, out_dir):
+    """Read the Markdown ODL wrote into out_dir, a folder of our own.
+
+    ODL writes <name>.md (and <name>_images/) into its output folder. Left to
+    its default that folder is the input's own, where a same-named .md of the
+    user's would be overwritten and then deleted; so ODL always gets a fresh
+    temporary folder, removed by the caller.
+    """
+    stem = os.path.splitext(os.path.basename(filepath))[0]
+    md_path = os.path.join(out_dir, stem + ".md")
 
     if not os.path.exists(md_path):
         logger.debug(f"ODL produced no output file for {os.path.basename(filepath)}")
@@ -140,15 +147,6 @@ def _collect_odl_output(filepath):
 
     with open(md_path, "r", encoding="utf-8") as f:
         text = f.read()
-
-    try:
-        os.remove(md_path)
-    except OSError:
-        pass
-    odl_images_dir = stem + "_images"
-    if os.path.isdir(odl_images_dir):
-        shutil.rmtree(odl_images_dir, ignore_errors=True)
-
     return clean_odl_output(text) if text.strip() else None
 
 
@@ -161,13 +159,20 @@ def extract_text_odl(filepath):
     """
     if not odl_available():
         return None
+    out_dir = tempfile.mkdtemp(prefix="doc-cleaner-odl-")
+    try:
+        return _run_odl(filepath, out_dir)
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
 
+
+def _run_odl(filepath, out_dir):
     # --- Direct import path (CLI / same Python environment) ---
     if _odl_system_python is None:
         try:
             from opendataloader_pdf import convert
-            convert(filepath, format="markdown")
-            return _collect_odl_output(filepath)
+            convert(filepath, output_dir=out_dir, format="markdown")
+            return _collect_odl_output(filepath, out_dir)
         except Exception as e:
             logger.debug(f"ODL direct extraction failed: {e}")
             return None
@@ -177,14 +182,15 @@ def extract_text_odl(filepath):
     odl_script = (
         "import os, sys\n"
         "fp = os.environ.get('_ODL_FILE', '')\n"
-        "if not fp: sys.exit(1)\n"
+        "out = os.environ.get('_ODL_OUT', '')\n"
+        "if not fp or not out: sys.exit(1)\n"
         "from opendataloader_pdf import convert\n"
-        "convert(fp, format='markdown')\n"
+        "convert(fp, output_dir=out, format='markdown')\n"
     )
     try:
         result = subprocess.run(
             [_odl_system_python, "-c", odl_script],
-            env={**os.environ, "_ODL_FILE": filepath},
+            env={**os.environ, "_ODL_FILE": filepath, "_ODL_OUT": out_dir},
             capture_output=True,
             timeout=120,
         )
@@ -193,7 +199,7 @@ def extract_text_odl(filepath):
                 f"ODL subprocess failed: {result.stderr.decode(errors='replace')[:200]}"
             )
             return None
-        return _collect_odl_output(filepath)
+        return _collect_odl_output(filepath, out_dir)
     except subprocess.TimeoutExpired:
         logger.warning(
             f"ODL subprocess timed out for {os.path.basename(filepath)}"
