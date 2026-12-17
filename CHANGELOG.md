@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.8.0
+
+### New Features
+
+- **Vertical Chinese novel EPUB**: `-f vertical` in the CLI and a format option in the app turn a txt/epub novel into a vertically set e-book. Volumes and chapters are detected (including titles on the line under a bare 第一章), the contents are two-level, curly quotes become corner brackets, and Latin letters, digits, ： and ； stand upright the way e-paper readers set them. The text never goes through AI
+- **Simplified/Traditional Chinese conversion for every format**: `--zh s2t|s2twp|t2s` and an app option (Simplified → Traditional, optionally with Taiwan wording, or Traditional → Simplified). A text already in the target script is left alone, so Taiwan wording never rewrites a Traditional document. `--zh-dict` adds a correction dictionary, and a built-in list of about 200 corrections applies to Simplified → Traditional
+
+### Fixes
+
+- **Long books open in EPUB readers**: the regular EPUB put the whole document in one file, and a long novel (14 MB) would not open in Apple Books. Books are now split one file per chapter, with the chapters in the contents; oversized tables and code blocks are split too
+- **A PDF's neighbouring .md was deleted** when opendataloader-pdf was installed: it wrote its output next to the PDF, and the parser then removed that file, taking a user's same-named `.md` with it. It now works in a temporary folder
+- **Text files in GBK** are read as GBK instead of Big5; **EPUB text outside block elements** is no longer dropped
+- **`--summary` on Windows** no longer crashes when the output is on another drive
+
 ## v1.7.1
 
 ### Fixes

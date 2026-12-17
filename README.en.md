@@ -19,8 +19,8 @@ Part of the [notoriouslab](https://github.com/notoriouslab) open-source toolkit 
 
 | Platform | Download | Architecture |
 |----------|----------|--------------|
-| **macOS** | [Doc Cleaner-1.7.1.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.7.1/Doc.Cleaner-1.7.1.dmg) | Universal (Intel + Apple Silicon) |
-| **Windows** | [Doc Cleaner-1.7.1.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.7.1/Doc.Cleaner-1.7.1.msi) | x86_64 (runs on ARM Windows too) |
+| **macOS** | [Doc Cleaner-1.8.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.dmg) | Universal (Intel + Apple Silicon) |
+| **Windows** | [Doc Cleaner-1.8.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.msi) | x86_64 (runs on ARM Windows too) |
 
 > **First launch on macOS:** the build is signed with an Apple Developer ID certificate and notarized by Apple, so it opens directly after download — no right-click trick, no security-settings override
 >
@@ -360,7 +360,7 @@ python cleaner.py --input document.pdf --ai none --summary
 
 `--summary` output:
 ```json
-{"version":"1.7.1","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
+{"version":"1.8.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
 ### notoriouslab Pipeline

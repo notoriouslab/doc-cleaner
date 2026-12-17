@@ -1,4 +1,4 @@
-Doc Cleaner v1.7.1
+Doc Cleaner v1.8.0
 ==================
 
 文件清洗工具——將各種文件轉換為 Markdown 格式。
@@ -18,6 +18,8 @@ Doc Cleaner v1.7.1
    • Markdown (.md) — 預設
    • EPUB 電子書 (.epub) — 可直接在電子書閱讀器開啟
    • 雙格式 — 同時輸出 .md 與 .epub
+   • 直排小說 EPUB — txt／epub 小說排成直排電子書，自動分卷分章
+   中文（會記住）：不轉換、簡體轉繁體（可勾「改用台灣用語」）、繁體轉簡體
 5. 按「轉換」
 6. 完成後可點「預覽」直接在 App 內檢視轉好的 Markdown
    （僅 Markdown 輸出可預覽），或點「在 Finder 顯示」查看輸出檔案
@@ -64,7 +66,7 @@ Doc Cleaner v1.7.1
 ====================================================================
 
 
-Doc Cleaner v1.7.1
+Doc Cleaner v1.8.0
 ==================
 
 A document-cleaning tool — converts various documents to Markdown.
@@ -85,6 +87,10 @@ Plain-text extraction. No AI, no network, no configuration.
    • Markdown (.md) — default
    • EPUB e-book (.epub) — opens directly in e-book readers
    • Both — writes .md and .epub together
+   • Vertical Chinese novel EPUB — a txt/epub novel set vertically, with
+     volumes and chapters detected
+   Chinese (remembered): no conversion, Simplified → Traditional (tick "Use
+   Taiwan wording" for Taiwan terms), or Traditional → Simplified
 5. Click "Convert"
 6. When done, click "Preview" to view the converted Markdown in-app
    (Markdown output only), or "Show in Finder" to view the output file

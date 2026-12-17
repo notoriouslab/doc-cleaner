@@ -19,8 +19,8 @@
 
 | 平台 | 下載 | 架構 |
 |------|------|------|
-| **macOS** | [Doc Cleaner-1.7.1.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.7.1/Doc.Cleaner-1.7.1.dmg) | Universal（Intel + Apple Silicon） |
-| **Windows** | [Doc Cleaner-1.7.1.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.7.1/Doc.Cleaner-1.7.1.msi) | x86_64（含 ARM Windows） |
+| **macOS** | [Doc Cleaner-1.8.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.dmg) | Universal（Intel + Apple Silicon） |
+| **Windows** | [Doc Cleaner-1.8.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.msi) | x86_64（含 ARM Windows） |
 
 > macOS 版已使用 Apple Developer ID 憑證簽章並通過 Apple 公證，下載後直接雙擊開啟即可，不需要右鍵開啟或調整安全性設定
 >
@@ -356,7 +356,7 @@ python cleaner.py --input document.pdf --ai none --summary
 
 `--summary` 輸出：
 ```json
-{"version":"1.7.1","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
+{"version":"1.8.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
 ### notoriouslab 組合拳
