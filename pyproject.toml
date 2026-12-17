@@ -57,7 +57,10 @@ requires = [
     # tabulate: required by pandas.DataFrame.to_markdown() for pipe-table output
     "tabulate>=0.8.0",
     # Apple Numbers extraction
-    "numbers-parser>=4.18.0",
+    # Capped below 4.20: from 4.20 it requires cryptography>=50.0.1, and
+    # cryptography ships no macOS x86_64 wheel from 49 on, so the universal2
+    # build cannot install it. v1.7.1 shipped 4.19.0.
+    "numbers-parser>=4.18.0,<4.20",
     # Apple Keynote extraction (IWA decoding; shares protobuf + python-snappy with numbers-parser)
     "keynote-parser>=1.14.4.0",
     # Simplified-to-Traditional for the vertical novel EPUB (Apache-2.0). Pinned
