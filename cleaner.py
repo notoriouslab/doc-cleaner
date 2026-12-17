@@ -443,6 +443,11 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
     filename = os.path.basename(filepath)
     stem = os.path.splitext(filename)[0]
 
+    # Vertical novel EPUBs carry their own suffix, so converting a .epub into the
+    # same folder does not end up as an unexplained "<name>_1.epub".
+    if output_format == "vertical":
+        stem = f"{stem}_直排"
+
     # Resolve the collision suffix (if any) first on the primary format
     primary_ext = ".md" if output_format in ("md", "both") else ".epub"
     primary_path = os.path.join(output_dir, f"{stem}{primary_ext}")
@@ -459,11 +464,11 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         ext = os.path.splitext(filepath)[1].lower()
         if output_format == "both":
             logger.info(f"  [dry-run] Would process {filename} ({ext}) → {os.path.join(output_dir, stem)}.md and .epub")
-        elif output_format == "epub":
+        elif output_format in ("epub", "vertical"):
             logger.info(f"  [dry-run] Would process {filename} ({ext}) → {os.path.join(output_dir, stem)}.epub")
         else:
             logger.info(f"  [dry-run] Would process {filename} ({ext}) → {os.path.join(output_dir, stem)}.md")
-        return "dry_run", os.path.join(output_dir, f"{stem}.md" if output_format != "epub" else f"{stem}.epub")
+        return "dry_run", os.path.join(output_dir, f"{stem}.epub" if output_format in ("epub", "vertical") else f"{stem}.md")
 
     try:
         text, images = parse_file(filepath, config)
@@ -471,6 +476,46 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         if not text and not images:
             logger.warning(f"  No content extracted from {filename}")
             return "no_content", None
+
+        # Vertical novel EPUB: structure and convert only. The novel text is never
+        # sent to AI or rewritten by PII redaction. Simplified-to-Traditional
+        # conversion is opt-in through config["output"]["s2t"].
+        if output_format == "vertical":
+            if not text or not text.strip():
+                logger.warning(f"  No text to lay out in {filename}")
+                return "no_content", None
+            from output.vertical import load_s2t_dict, render_vertical_epub
+            out_cfg = config.get("output", {})
+            s2t = bool(out_cfg.get("s2t", False))
+            dict_path = out_cfg.get("s2t_dict")
+            s2t_dict = load_s2t_dict(dict_path) if (s2t and dict_path) else None
+            content_epub = render_vertical_epub(
+                text, filename,
+                s2t=s2t,
+                s2t_dict=s2t_dict,
+                # Only a CJK tag is kept; unset or non-CJK is guessed from the
+                # text, as a non-CJK tag makes readers set the book horizontally.
+                language=out_cfg.get("epub_language"),
+            )
+            epub_path = os.path.join(output_dir, f"{stem}.epub")
+            try:
+                os.makedirs(output_dir, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(dir=output_dir, suffix=".tmp")
+                try:
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(content_epub)
+                    os.replace(tmp_path, epub_path)
+                except BaseException:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    raise
+            except OSError as e:
+                logger.error(f"  Write error for {filename}: {e}")
+                return "write_error", None
+            logger.info(f"  → {epub_path}")
+            return "ok", epub_path
 
         # JSONL transcripts are pre-formatted Markdown — skip AI and write directly
         ext = os.path.splitext(filepath)[1].lower()
@@ -757,7 +802,12 @@ def main():
     parser.add_argument("--ai", choices=["gemini", "groq", "nvidia", "ollama", "mlx", "openai", "none"], default=None, help="AI backend (default: from config or gemini)")
     parser.add_argument("--password", default=None, help="PDF decryption password (overrides .env and config)")
     parser.add_argument("--summary", action="store_true", help="print JSON summary to stdout after processing")
-    parser.add_argument("--format", "-f", choices=["md", "epub", "both"], default="md", help="output format (default: md)")
+    parser.add_argument("--format", "-f", choices=["md", "epub", "both", "vertical"], default="md",
+                        help="output format (default: md); vertical = Chinese novel EPUB set in vertical columns, no AI")
+    parser.add_argument("--s2t", action="store_true",
+                        help="with --format vertical: convert Simplified to Taiwan Traditional Chinese (needs opencc)")
+    parser.add_argument("--s2t-dict", default=None, metavar="FILE",
+                        help="with --s2t: correction dictionary, one 'source<TAB>target' pair per line")
     parser.add_argument("--dry-run", action="store_true", help="preview without writing files")
     parser.add_argument("--verbose", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version", version=f"doc-cleaner {__version__}")
@@ -798,6 +848,36 @@ def main():
 
     # AI mode priority: CLI --ai > config.json > default "gemini"
     ai_mode = args.ai or config.get("ai", {}).get("backend", "gemini")
+    if args.format == "vertical":
+        # Novel text is laid out as is: never build an AI backend for it.
+        ai_mode = "none"
+    s2t_on = args.s2t and args.format == "vertical"
+    if args.s2t:
+        if not s2t_on:
+            logger.warning("--s2t only applies to --format vertical; ignoring it")
+        else:
+            # Fail once here, not once per file, when opencc is missing.
+            try:
+                import opencc  # noqa: F401
+            except ImportError:
+                logger.error("--s2t requires opencc. Install with: pip install opencc==1.4.1")
+                sys.exit(EXIT_NO_INPUT)
+            config.setdefault("output", {})["s2t"] = True
+    if args.s2t_dict:
+        if not s2t_on:
+            logger.warning("--s2t-dict only applies with --s2t and --format vertical; ignoring it")
+        elif not os.path.isfile(args.s2t_dict):
+            logger.error(f"--s2t-dict file not found: {args.s2t_dict}")
+            sys.exit(EXIT_NO_INPUT)
+        else:
+            # A malformed dictionary is a config error, reported once with its line.
+            from output.vertical import load_s2t_dict
+            try:
+                load_s2t_dict(args.s2t_dict)
+            except (ValueError, OSError, UnicodeDecodeError) as e:
+                logger.error(f"--s2t-dict: {e}")
+                sys.exit(EXIT_NO_INPUT)
+            config.setdefault("output", {})["s2t_dict"] = os.path.abspath(args.s2t_dict)
 
     # Collect files
     files = collect_files(args.input)

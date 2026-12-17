@@ -99,7 +99,7 @@ _HTML = """<!DOCTYPE html>
     .btn-header:hover { background: #e5e5ea; }
     button:disabled { opacity: .4; cursor: default; }
     .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
-    .output-mode { display: flex; gap: 16px; align-items: center; font-size: 15px; }
+    .output-mode { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 15px; }
     .output-mode label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     #file-list {
       list-style: none; font-size: 13px; color: #636366; max-height: 140px;
@@ -229,6 +229,10 @@ _HTML = """<!DOCTYPE html>
       <label><input type="radio" name="format" value="md" checked> <span data-i18n="formatMd">Markdown (.md)</span></label>
       <label><input type="radio" name="format" value="epub"> <span data-i18n="formatEpub">EPUB 電子書 (.epub)</span></label>
       <label><input type="radio" name="format" value="both"> <span data-i18n="formatBoth">雙格式 (.md + .epub)</span></label>
+      <label><input type="radio" name="format" value="vertical"> <span data-i18n="formatVertical">直排小說 EPUB (.epub)</span></label>
+    </div>
+    <div id="s2t-row" class="output-mode" style="display:none;margin-top:8px">
+      <label><input type="checkbox" id="opt-s2t"> <span data-i18n="optS2t">簡體轉繁體（台灣用語）</span></label>
     </div>
   </div>
 
@@ -295,6 +299,8 @@ _HTML = """<!DOCTYPE html>
         formatMd:     'Markdown (.md)',
         formatEpub:   'EPUB 電子書 (.epub)',
         formatBoth:   '雙格式 (.md + .epub)',
+        formatVertical:'直排小說 EPUB (.epub)',
+        optS2t:       '簡體轉繁體（台灣用語）',
         convert:      '轉換',
         revealInFinder:'在 Finder 顯示',
         preview:      '預覽',
@@ -322,6 +328,8 @@ _HTML = """<!DOCTYPE html>
         formatMd:     'Markdown (.md)',
         formatEpub:   'EPUB E-book (.epub)',
         formatBoth:   'Both (.md + .epub)',
+        formatVertical:'Vertical Chinese novel EPUB (.epub)',
+        optS2t:       'Convert Simplified to Traditional Chinese (Taiwan)',
         convert:      'Convert',
         revealInFinder:'Show in Finder',
         preview:      'Preview',
@@ -376,6 +384,8 @@ _HTML = """<!DOCTYPE html>
         var fmt = prefs.output_format || 'md';
         var fmtRadio = document.querySelector('input[name=format][value=' + fmt + ']');
         if (fmtRadio) fmtRadio.checked = true;
+        document.getElementById('opt-s2t').checked = prefs.s2t === true;
+        showS2tRow();
       });
     }
 
@@ -497,10 +507,22 @@ _HTML = """<!DOCTYPE html>
       });
     });
 
+    // Simplified-to-Traditional option: only for the vertical novel format.
+    function showS2tRow() {
+      var checked = document.querySelector('input[name=format]:checked');
+      document.getElementById('s2t-row').style.display =
+        (checked && checked.value === 'vertical') ? '' : 'none';
+    }
+
     document.querySelectorAll('input[name=format]').forEach(function(r) {
       r.addEventListener('change', function() {
         pywebview.api.set_output_format(this.value);
+        showS2tRow();
       });
+    });
+
+    document.getElementById('opt-s2t').addEventListener('change', function() {
+      pywebview.api.set_s2t(this.checked);
     });
 
     // "變更…" — re-open the folder picker to change an already-chosen folder.
@@ -655,6 +677,7 @@ class Api:
             "custom_output_dir": self._settings.get("custom_output_dir"),
             "last_input_dir": self._settings.get("last_input_dir"),
             "output_format": self._settings.get("output_format", "md"),
+            "s2t": self._settings.get("s2t", False),
         }
 
     def set_output_mode(self, mode):
@@ -665,6 +688,14 @@ class Api:
     def set_output_format(self, format_val):
         """Persist the chosen output format (md/epub/both)."""
         self._settings["output_format"] = format_val
+        settings.save(self._settings)
+
+    def set_s2t(self, enabled):
+        """Persist the Simplified-to-Traditional choice for the vertical novel
+        format. Non-bool values are ignored (bridge inputs are untrusted)."""
+        if not isinstance(enabled, bool):
+            return
+        self._settings["s2t"] = enabled
         settings.save(self._settings)
 
     def set_lang(self, code):
@@ -759,6 +790,9 @@ class Api:
         """
         total = len(paths)
         config, ai_backend, prompt = _core._build_env(ai="none")
+        # The vertical novel format reads its Simplified-to-Traditional switch
+        # from config; process_file's signature stays as it is.
+        config.setdefault("output", {})["s2t"] = self._settings.get("s2t") is True
         desktop = str(Path.home() / "Desktop")
 
         # D2: custom output dir; if it's gone, fall back to sibling + notify once.

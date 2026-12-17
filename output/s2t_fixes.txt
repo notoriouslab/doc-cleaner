@@ -1,0 +1,227 @@
+# Built-in Simplified-to-Traditional (Taiwan) corrections for the vertical
+# novel EPUB, layered into OpenCC's own segmentation and conversion (so an
+# entry only applies where the text segments into it), ahead of OpenCC's
+# dictionaries. A user dictionary passed with --s2t-dict comes first.
+#
+# Format: simplified<TAB>traditional, as in OpenCC's dictionaries.
+#
+# Every entry was checked against opencc 1.4.1 (it converts the key wrongly)
+# and against two full-length web novels (诡秘之主, 十日终焉): it may only
+# change text for the better there. Two upstream entries failed that check
+# and are left out: 那周 (turns 那周围 into 那週圍) and 道冲 (知道冲锋 → 知道沖鋒).
+#
+# Sources
+# 1. OpenCC master data/dictionary/STPhrases.txt, entries added or changed
+#    after the ver.1.4.1 tag (Apache-2.0, https://github.com/BYVoid/OpenCC).
+# 2. Fixes proposed in OpenCC issues #886 and #1277 (contributions under
+#    Apache-2.0 per OpenCC CONTRIBUTING.md), novel-relevant ones only.
+# 3. Errors reported by novel readers in danny0838/sts-lib issue #3
+#    (多个旧识, 一个中国, 独斗数名, 一块面积), fixed with entries written here.
+
+# ── 1. OpenCC upstream, after ver.1.4.1 ──
+上梁文	上樑文
+不准动	不准動
+不准走	不准走
+东斗星君	東斗星君
+从征实录	從征實錄
+从征缅	從征緬
+余响绕梁	餘響繞樑
+冲碧丹经	沖碧丹經
+几十周	幾十週
+几周	幾週
+凿壁悬梁	鑿壁懸樑
+刺股悬梁	刺股懸樑
+刺骨悬梁	刺骨懸樑
+十几周	十幾週
+历引	曆引
+历指	曆指
+周线	週線
+咸同	咸同
+咸宾	咸賓
+咸平	咸平
+咸康	咸康
+咸有一德	咸有一德
+咸淳	咸淳
+咸熙	咸熙
+咸通	咸通
+咸雍	咸雍
+哪几周	哪幾週
+四斗	四斗
+国家栋梁	國家棟樑
+圣历三年	聖曆三年
+圣历二年	聖曆二年
+圣历年间	聖曆年間
+圣诞冲举	聖誕沖舉
+在桥梁工地上	在橋樑工地上
+多少周	多少週
+大厦栋梁	大廈棟樑
+大统历	大統曆
+头悬梁锥刺股	頭懸樑錐刺股
+好几周	好幾週
+好困惑	好困惑
+好困难	好困難
+姜斋	薑齋
+子丑寅卯	子丑寅卯
+小丑丫鬟	小丑丫鬟
+小丑跳梁	小丑跳樑
+少长咸集	少長咸集
+岳武穆	岳武穆
+岳王	岳王
+岳王庙	岳王廟
+干化	乾化
+干禄	干祿
+干聊	乾聊
+平梁	平樑
+幺麼小丑	么麼小丑
+幺麽小丑	么麼小丑
+应历七年	應曆七年
+应历三年	應曆三年
+应历九年	應曆九年
+应历二年	應曆二年
+应历五年	應曆五年
+应历八年	應曆八年
+应历六年	應曆六年
+应历十一年	應曆十一年
+应历十七年	應曆十七年
+应历十三年	應曆十三年
+应历十九年	應曆十九年
+应历十二年	應曆十二年
+应历十五年	應曆十五年
+应历十八年	應曆十八年
+应历十六年	應曆十六年
+应历十四年	應曆十四年
+应历十年	應曆十年
+应历四年	應曆四年
+应历年间	應曆年間
+征东	征東
+征乌梁海	征烏梁海
+征北	征北
+征南	征南
+征台	征臺
+征和	征和
+征缅	征緬
+征西	征西
+惠鉴	惠鑒
+戳脊梁骨	戳脊樑骨
+抚梁易柱	撫樑易柱
+挽发	挽髮
+授时历	授時曆
+摩里支	摩里支
+斗姆	斗姆
+斗母	斗母
+景岳	景岳
+村屯里数	村屯里數
+板梁桥	板樑橋
+架海金梁	架海金樑
+梁龙	梁龍
+椽梁	椽樑
+横打鼻梁儿	橫打鼻樑兒
+歌声绕梁	歌聲繞樑
+步里客谈	步里客談
+武周圣历	武周聖曆
+沈馆录	瀋館錄
+没梁桶	沒樑桶
+河梁	河樑
+泛胜之	氾勝之
+泰山梁木	泰山樑木
+泽梁	澤樑
+渔梁	漁樑
+濠梁	濠樑
+玳梁	玳樑
+玳瑁梁	玳瑁樑
+甫里	甫里
+矩里迦	矩里迦
+石屋余沈	石屋餘瀋
+石屋续沈	石屋續瀋
+碧里杂存	碧里雜存
+空梁落燕泥	空樑落燕泥
+竖柱上梁	豎柱上樑
+竖起脊梁	豎起脊樑
+第几周	第幾週
+箱梁	箱樑
+纵梁	縱樑
+背梁骨	背樑骨
+花里活	花里活
+若干周	若干週
+范公	范公
+范叔	范叔
+范太史	范太史
+范德机	范德機
+范忠宣	范忠宣
+范文正	范文正
+范氏	范氏
+落月屋梁	落月屋樑
+蠹啄剖梁柱	蠹啄剖樑柱
+西斗星君	西斗星君
+警寤钟	警寤鐘
+说东斗	說東斗
+说西斗	說西斗
+谷神	谷神
+贯斗	貫斗
+跳梁	跳樑
+跳梁小丑	跳樑小丑
+跳梁猖獗之小丑	跳樑猖獗之小丑
+辽应历	遼應曆
+过几周	過幾週
+这几周	這幾週
+这周	這週
+道鉴	道鑒
+那几周	那幾週
+郁多罗	郁多羅
+郁迦罗越	郁迦羅越
+郝铭鉴	郝銘鑒
+里乘	里乘
+锦里	錦里
+雅鉴	雅鑒
+顶梁骨走了真魂	頂樑骨走了真魂
+鱼梁	魚樑
+鼻无梁柱	鼻無樑柱
+
+# ── 2. OpenCC issues #886 / #1277 ──
+在海里	在海裡
+进海里	進海裡
+观影后	觀影後
+比武后	比武後
+得力干将	得力幹將
+一员干将	一員幹將
+地瓜干	地瓜乾
+红薯干	紅薯乾
+红枣干	紅棗乾
+十天干完	十天幹完
+生发展	生發展
+毛发现	毛發現
+毛发掘	毛發掘
+毛发动	毛發動
+毛发明	毛發明
+羽毛发出	羽毛發出
+年历史	年歷史
+条几百	條幾百
+条几十	條幾十
+条几千	條幾千
+条几乎	條幾乎
+条几公里	條幾公里
+条几里	條幾里
+条几何	條幾何
+并兼任	並兼任
+字母后	字母後
+解封后	解封後
+启封后	啟封後
+控球后卫	控球後衛
+分配制	分配制
+考试制	考試制
+生产制度	生產制度
+仲裁制	仲裁制
+落地签	落地簽
+免签	免簽
+制币	製幣
+
+# ── 3. Reader reports (sts-lib #3) and checks on the two novels ──
+多个	多個
+一个	一個
+两个	兩個
+几个	幾個
+这个	這個
+那个	那個
+独斗	獨鬥
+块面积	塊面積
+人制造	人製造

@@ -44,6 +44,7 @@ Few free tools combine **CJK-friendly + table preservation** with coverage of **
 - 🖥️ **Desktop App** — Drag-and-drop files or whole folders, pick any output location, preview the result in-app; zero config, double-click on macOS/Windows (non-technical users)
 - 📊 **Financial statements** — Big5/CP950 auto-detected, transactions and numbers extracted intact
 - 🎬 **Slides / e-books** — Keynote slides and EPUB chapters extracted to Markdown in reading order
+- 📖 **Vertical Chinese novel EPUB** — turn a txt/epub novel into a vertically set e-book: volumes and chapters detected, two-level contents, curly quotes as corner brackets, optional Simplified-to-Traditional (Taiwan) conversion; no AI, the text is never rewritten
 - 📄 **Batch multi-format** — Mix 16 formats as input, unified Markdown output (CLI)
 - 🔒 **Privacy-first** — `--ai none` plain text or local Ollama; documents never leave your machine
 - 🤖 **AI agent integration** — OpenClaw and similar frameworks can shell-call it with `SKILL.md` support
@@ -226,9 +227,20 @@ python cleaner.py [options]
   --password        PDF decryption password (overrides .env and config)
   --summary         Output JSON summary to stdout (for scripts/agents)
   --format, -f      Output format: md (default) | epub | both (both Markdown and EPUB)
+                    | vertical (vertical Chinese novel EPUB, written as <name>_直排.epub, no AI)
+  --s2t             With --format vertical: convert Simplified to Taiwan Traditional Chinese (needs opencc)
+  --s2t-dict FILE   With --s2t: correction dictionary, one "simplified<Tab>traditional" pair per line (or comma); # starts a comment
   --dry-run         Preview without writing
   --verbose         Debug logging
   --version         Version info
+```
+
+**Simplified-to-Traditional corrections:** OpenCC sometimes gets a proper noun wrong (无面人 → 無麵人). Put the right form in a plain-text file and pass it with `--s2t-dict`. The dictionary joins OpenCC's segmentation and conversion, so an entry applies only where the text segments into it (never inside a longer word that contains it), ahead of the built-in list and OpenCC's own dictionaries; the left column may also be the wrong Traditional result (`無麵人<Tab>無面人`). A built-in list, `output/s2t_fixes.txt` (about 200 entries from OpenCC fixes made after 1.4.1, OpenCC issues and reader reports, each checked against two full-length novels), always applies.
+
+```
+# Lord of the Mysteries
+无面人	無面人
+黑面草	黑面草
 ```
 
 **Exit codes:** `0` = success · `1` = partial failure · `2` = config error
@@ -394,5 +406,6 @@ doc-cleaner stands on these libraries; listed honestly with their licenses:
 | Pillow | image handling | HPND |
 | pywebview | desktop GUI | BSD |
 | tabulate | Markdown table output | MIT |
+| opencc | Simplified-to-Traditional for vertical novels | Apache-2.0 |
 
 > PyMuPDF is dual-licensed under AGPL-3.0 / commercial; this project's source is public on GitHub, satisfying AGPL's source-availability requirement for distribution.

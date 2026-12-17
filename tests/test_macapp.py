@@ -587,3 +587,52 @@ class TestStartupLangResolution:
             stored = appmod.settings.load().get("lang")
             lang = stored if stored in ("zh", "en") else appmod._detect_lang()
         assert lang == "zh"
+
+
+class TestVerticalNovelOption:
+    """Vertical novel format and its Simplified-to-Traditional switch."""
+
+    def test_set_s2t_persists_bools(self):
+        api = _make_api()
+        with patch("macapp.app.settings.save") as save:
+            api.set_s2t(True)
+        save.assert_called_once()
+        assert api._settings["s2t"] is True
+
+    def test_set_s2t_ignores_non_bools(self):
+        api = _make_api()
+        api._settings["s2t"] = False
+        with patch("macapp.app.settings.save") as save:
+            for bad in (1, "true", None, [True], {"on": True}):
+                api.set_s2t(bad)
+        save.assert_not_called()
+        assert api._settings["s2t"] is False
+
+    def test_get_prefs_returns_s2t(self):
+        api = _make_api()
+        api._settings["s2t"] = True
+        assert api.get_prefs()["s2t"] is True
+
+    def test_run_batch_passes_s2t_in_config(self, tmp_path):
+        api = _make_api()
+        api._settings["s2t"] = True
+        config = {}
+        fake_result = {"file": "a.txt", "input": "a.txt", "output": None, "status": "ok", "error": None}
+        with patch("macapp.app._core._build_env", return_value=(config, None, None)), \
+             patch("macapp.app._core._run_one", return_value=fake_result) as run_one:
+            api._run_batch([str(tmp_path / "a.txt")], "sibling", None, "vertical")
+        assert run_one.call_args[0][3]["output"]["s2t"] is True
+        assert run_one.call_args[1]["output_format"] == "vertical"
+
+    def test_html_wiring(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        assert '<input type="radio" name="format" value="vertical">' in html
+        assert "pywebview.api.set_s2t(this.checked);" in html
+        assert "document.getElementById('opt-s2t').checked = prefs.s2t === true;" in html
+        assert "(checked && checked.value === 'vertical') ? '' : 'none';" in html
+
+    def test_strings_in_both_languages(self):
+        import macapp.app as appmod
+        assert appmod._HTML.count("formatVertical:") == 2
+        assert appmod._HTML.count("optS2t:") == 2

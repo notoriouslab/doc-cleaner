@@ -38,6 +38,9 @@ numbers-parser>=4.18.0
 # Apple Keynote extraction (optional: pip install keynote-parser)
 keynote-parser>=1.14.4.0
 
+# Simplified-to-Traditional for --format vertical --s2t (pinned: 1.4.2 has no macOS x86_64 wheel)
+opencc==1.4.1
+
 # macOS GUI (optional: pip install pywebview — macOS app only)
 # pywebview>=5.0.0
 

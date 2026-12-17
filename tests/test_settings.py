@@ -24,6 +24,7 @@ def test_defaults_shape():
         "last_input_dir": None,
         "output_format": "md",
         "lang": None,
+        "s2t": False,
     }
 
 
@@ -124,7 +125,7 @@ def test_output_format_default_is_md(data_dir):
 
 
 def test_output_format_round_trip(data_dir):
-    for fmt in ("epub", "both", "md"):
+    for fmt in ("epub", "both", "vertical", "md"):
         data = settings.load()
         data["output_format"] = fmt
         settings.save(data)
@@ -162,3 +163,23 @@ def test_lang_corrupt_values_fall_back(data_dir):
         (data_dir / settings.SETTINGS_FILENAME).write_text(
             json.dumps({"version": 1, "lang": bad}), encoding="utf-8")
         assert settings.load()["lang"] is None
+
+
+def test_s2t_default_is_off(data_dir):
+    assert settings.load()["s2t"] is False
+
+
+def test_s2t_round_trip(data_dir):
+    for value in (True, False):
+        data = settings.load()
+        data["s2t"] = value
+        settings.save(data)
+        assert settings.load()["s2t"] is value
+
+
+def test_s2t_corrupt_values_fall_back(data_dir):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    for bad in (1, 0, "true", None, [True], {"v": True}):
+        (data_dir / settings.SETTINGS_FILENAME).write_text(
+            json.dumps({"version": 1, "s2t": bad}), encoding="utf-8")
+        assert settings.load()["s2t"] is False

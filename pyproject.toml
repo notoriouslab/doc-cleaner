@@ -60,6 +60,9 @@ requires = [
     "numbers-parser>=4.18.0",
     # Apple Keynote extraction (IWA decoding; shares protobuf + python-snappy with numbers-parser)
     "keynote-parser>=1.14.4.0",
+    # Simplified-to-Traditional for the vertical novel EPUB (Apache-2.0). Pinned
+    # to 1.4.1: 1.4.2 ships no macOS x86_64 wheel, and this app is universal2.
+    "opencc==1.4.1",
     # Excluded per design D1: pdf2image, pikepdf, poppler, google-genai, ollama
 ]
 

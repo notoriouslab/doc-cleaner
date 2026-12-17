@@ -44,6 +44,7 @@ doc-cleaner 專注**日常文件抽取**——把你每天遇到的文件轉成�
 - 🖥️ **桌面 App** — 拖放文件或整個資料夾、自選輸出位置、轉後可即時預覽；零設定，macOS/Windows 雙擊即用（非技術用戶首選）
 - 📊 **金融對帳單** — Big5/CP950 自動偵測，交易清單與數字完整無損
 - 🎬 **簡報／電子書** — Keynote 投影片、EPUB 章節，依閱讀順序抽成 Markdown
+- 📖 **直排小說 EPUB** — txt／epub 小說轉成直排電子書：自動分卷分章、兩層目錄、引號改「」，可選簡體轉繁體（台灣用語）；不經 AI，原文不改寫
 - 📄 **多格式批處理** — 16 種格式混合輸入，統一輸出 Markdown（CLI）
 - 🔒 **隱私優先** — `--ai none` 純文字或 Ollama 本地推理，文件不上雲端
 - 🤖 **AI Agent 整合** — OpenClaw 等框架可直接 shell 呼叫，附帶 `SKILL.md` 支援
@@ -223,9 +224,20 @@ python cleaner.py [選項]
   --password        PDF 解密密碼（優先於 .env 和 config）
   --summary         輸出 JSON 摘要到 stdout（供腳本/Agent 解析）
   --format, -f      輸出格式：md (預設) | epub | both (同時產出 Markdown 與 EPUB)
+                    | vertical (直排小說 EPUB，輸出 <檔名>_直排.epub，不經 AI)
+  --s2t             搭配 --format vertical：簡體轉繁體（台灣用語，需 opencc）
+  --s2t-dict FILE   搭配 --s2t：自訂校正詞典，每行「簡體詞<Tab>繁體詞」（或逗號分隔），# 開頭為註解
   --dry-run         預覽不寫入
   --verbose         除錯日誌
   --version         版本資訊
+```
+
+**簡轉繁校正詞典：** opencc 偶爾會把專有名詞轉錯（例如「无面人」→「無麵人」）。把正確寫法寫進一個純文字檔，用 `--s2t-dict` 指定即可。詞典會加進 opencc 的斷詞與轉換，詞條只在斷詞斷到它的地方生效（不會誤傷包含它的較長詞），並優先於內建校正表與 opencc 詞庫；左欄也可以直接寫錯誤的繁體結果（`無麵人<Tab>無面人`）。另有內建校正表 `output/s2t_fixes.txt`（約 200 條，取自 OpenCC 上游 1.4.1 之後的修正、OpenCC issue 與網友回報，皆以兩部長篇小說驗證過不會改錯），轉繁時自動套用。
+
+```
+# 诡秘之主
+无面人	無面人
+黑面草	黑面草
 ```
 
 **Exit code：** `0` = 全部成功 · `1` = 部分失敗 · `2` = 設定錯誤
@@ -395,5 +407,6 @@ doc-cleaner 建立在這些套件之上，誠實列出與其授權：
 | Pillow | 影像處理 | HPND |
 | pywebview | 桌面 GUI | BSD |
 | tabulate | Markdown 表格輸出 | MIT |
+| opencc | 直排小說的簡轉繁 | Apache-2.0 |
 
 > PyMuPDF 採 AGPL-3.0／商業雙授權；本專案原始碼公開於 GitHub，分發時符合 AGPL 的原始碼公開要求。
