@@ -791,6 +791,15 @@ def collect_files(input_path, recursive=False):
     return []
 
 
+def _display_path(path):
+    """Path relative to the working directory, or absolute when it cannot be
+    (Windows: another drive, where os.path.relpath raises ValueError)."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return os.path.abspath(path)
+
+
 def main():
     if sys.version_info < (3, 9):
         sys.exit("doc-cleaner requires Python 3.9+. Current: " + sys.version)
@@ -912,7 +921,7 @@ def main():
     results = [
         {
             "file": r["file"],
-            "output": os.path.relpath(r["output"]) if r["output"] else None,
+            "output": _display_path(r["output"]) if r["output"] else None,
             "status": r["status"],
         }
         for r in raw_results

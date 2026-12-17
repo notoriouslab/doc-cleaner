@@ -6,6 +6,7 @@ and the `--summary` JSON both reported a wrong number.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -73,3 +74,14 @@ def test_read_version_unknown_when_pyproject_missing(monkeypatch):
     """No pyproject.toml (file copied out standalone) must not report a number."""
     monkeypatch.setattr(cleaner, "__file__", "/nonexistent/dir/cleaner.py")
     assert cleaner._read_version() == "unknown"
+
+
+def test_summary_path_on_another_drive_is_absolute(monkeypatch):
+    """Windows: relpath raises for a path on another drive; show it absolute."""
+    import cleaner
+
+    def other_drive(path, start=None):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr(cleaner.os.path, "relpath", other_drive)
+    assert cleaner._display_path("out/a.md") == os.path.abspath("out/a.md")
