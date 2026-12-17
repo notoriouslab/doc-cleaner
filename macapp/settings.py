@@ -43,7 +43,8 @@ DEFAULTS = {
     "last_input_dir": None,
     "output_format": "md",
     "lang": None,
-    "s2t": False,
+    "zh_convert": "none",
+    "tw_phrases": False,
 }
 
 # Per-key validators: a stored value is accepted only if it passes, else the
@@ -51,6 +52,7 @@ DEFAULTS = {
 _VALID_OUTPUT_MODES = {"sibling", "desktop", "custom"}
 _VALID_OUTPUT_FORMATS = {"md", "epub", "both", "vertical"}
 _VALID_LANGS = {"zh", "en"}
+_VALID_ZH_CONVERT = {"none", "s2t", "t2s"}
 
 
 def _valid(key, value):
@@ -62,8 +64,11 @@ def _valid(key, value):
         return isinstance(value, str) and value in _VALID_OUTPUT_MODES
     if key == "output_format":
         return isinstance(value, str) and value in _VALID_OUTPUT_FORMATS
-    if key == "s2t":
-        # Simplified-to-Traditional for the vertical novel format; bool only
+    if key == "zh_convert":
+        # Chinese conversion for every format: none / Simplified→Traditional / Traditional→Simplified
+        return isinstance(value, str) and value in _VALID_ZH_CONVERT
+    if key == "tw_phrases":
+        # With s2t: also convert to Taiwan wording (OpenCC s2twp); bool only
         return isinstance(value, bool)
     if key == "lang":
         # None = follow system-locale auto-detection

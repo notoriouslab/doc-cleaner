@@ -1,7 +1,7 @@
-# Built-in Simplified-to-Traditional (Taiwan) corrections for the vertical
-# novel EPUB, layered into OpenCC's own segmentation and conversion (so an
-# entry only applies where the text segments into it), ahead of OpenCC's
-# dictionaries. A user dictionary passed with --s2t-dict comes first.
+# Built-in Simplified-to-Traditional (Taiwan) corrections for --zh s2t and
+# s2twp, layered into OpenCC's own segmentation and conversion (so an entry
+# only applies where the text segments into it), ahead of OpenCC's
+# dictionaries. A user dictionary (--zh-dict) comes first.
 #
 # Format: simplified<TAB>traditional, as in OpenCC's dictionaries.
 #

@@ -5,8 +5,8 @@ pages running right to left.
 Input is the plain text a parser produced: either Markdown-headed (the EPUB
 parser emits `# title`, `作者：…`, then one `## heading` per chapter) or a raw
 `.txt` novel whose chapters start with lines such as `第12章 標題`. The book is
-split into volumes and chapters, optionally converted from Simplified to
-Taiwan Traditional Chinese (OpenCC `s2twp`), and written as an EPUB 3 with:
+split into volumes and chapters (any Chinese conversion was already done
+upstream, see output/zhconvert.py) and written as an EPUB 3 with:
 
 - one XHTML file per chapter, plus a title page and one page per volume;
 - a two-level table of contents (volume → chapter) in nav.xhtml and toc.ncx;
@@ -19,20 +19,18 @@ Taiwan Traditional Chinese (OpenCC `s2twp`), and written as an EPUB 3 with:
 
 Paragraphs are escaped and wrapped in `<p>` directly. They never go through
 the Markdown renderer: a novel line that starts with `#`, `-` or `1.` is text.
-Zero dependencies apart from the optional `opencc`, imported only when the
-conversion is asked for.
+Standard library only; opencc is reached through zhconvert when a conversion runs.
 """
 import datetime
 import io
-import logging
 import os
 import re
 import uuid
 import zipfile
 
 from output.epub import _xml_escape
-
-logger = logging.getLogger(__name__)
+from output.zhconvert import convert as zh_convert
+from output.zhconvert import script_of
 
 # Digits a chapter or volume number can be written with (Arabic, full-width,
 # Chinese in both scripts).
@@ -89,12 +87,6 @@ FRONT_TITLE = "前言"
 # A line with no letter, digit or CJK character (* * *, ———, ～～～) is decoration.
 _DECORATION_RE = re.compile(r"^[^\w\u3400-\u9fff]+$")
 
-# Common characters written differently in the two scripts, for tagging an
-# unconverted book zh-CN or zh-TW (the tag steers the reader's font choice).
-_SIMPLIFIED_ONLY = frozenset("们这个来说时会为过对没还样么将从发经现进见问长开关头听")
-_TRADITIONAL_ONLY = frozenset("們這個來說時會為過對沒還樣麼將從發經現進見問長開關頭聽")
-
-
 class Chapter:
     def __init__(self, title):
         self.title = title
@@ -119,151 +111,6 @@ class Book:
 
 
 # ── text conversion ─────────────────────────────────────────────────────────────
-
-BUILTIN_FIXES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "s2t_fixes.txt")
-
-
-def load_s2t_dict(path):
-    """Read a correction dictionary: one `source<TAB>target` pair per line.
-
-    The format is OpenCC's own dictionary format; a comma also separates the
-    pair (the CSV some converters export). Blank lines and lines starting with
-    `#` are skipped, and a later line for the same source wins. The source is
-    usually the Simplified term (无面人), but a wrong Traditional result
-    (無麵人) works too. Raises ValueError on a malformed line, OSError when
-    the file cannot be read.
-    """
-    entries = {}
-    with open(path, encoding="utf-8-sig") as f:
-        for n, raw in enumerate(f, 1):
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            sep = "\t" if "\t" in line else ","
-            src, _, dst = line.partition(sep)
-            src, dst = src.strip(), dst.strip()
-            if not src or not dst or sep not in line or " " in src or " " in dst:
-                raise ValueError(f"{path}:{n}: expected 'source<TAB>target', got {line!r}")
-            entries[src] = dst
-    return list(entries.items())
-
-
-def _opencc_share_dir(opencc_module):
-    """Directory holding the packaged s2twp.json and its .ocd2 dictionaries."""
-    base = os.path.dirname(opencc_module.__file__)
-    for root, _dirs, files in os.walk(base):
-        if "s2twp.json" in files:
-            return root
-    return None
-
-
-def _absolute_dict_paths(node, share_dir):
-    if isinstance(node, dict):
-        if node.get("type") == "ocd2" and "file" in node:
-            node["file"] = os.path.join(share_dir, node["file"])
-        for value in node.values():
-            _absolute_dict_paths(value, share_dir)
-    elif isinstance(node, list):
-        for value in node:
-            _absolute_dict_paths(value, share_dir)
-
-
-_converters = {}
-
-
-def _converter(fixes):
-    """OpenCC s2twp with the correction dictionaries layered in front.
-
-    The dictionaries join OpenCC's segmentation as well as its first
-    conversion step, so an entry applies only where the text segments into
-    it (征和 the era name never fires inside 特征和). `fixes` (the user's
-    pairs, a tuple) come first, then the built-in list. Built once per
-    distinct `fixes`.
-    """
-    if fixes in _converters:
-        return _converters[fixes]
-    import json
-
-    import opencc
-
-    share = _opencc_share_dir(opencc)
-    if share is None:  # unknown package layout: stock conversion
-        conv = opencc.OpenCC("s2twp")
-        _converters[fixes] = conv
-        return conv
-    with open(os.path.join(share, "s2twp.json"), encoding="utf-8") as f:
-        config = json.load(f)
-    _absolute_dict_paths(config, share)
-    try:
-        conv = _layered_converter(opencc, config, fixes)
-    except Exception as e:  # noqa: BLE001 - any failure here must not stop the book
-        # OpenCC's C++ core opens these paths itself; a path it cannot open
-        # (possible with non-ASCII paths on Windows) loses the corrections,
-        # not the conversion.
-        logger.warning(f"s2t corrections not applied ({e}); converting with plain OpenCC s2twp")
-        conv = opencc.OpenCC("s2twp")
-    _converters[fixes] = conv
-    return conv
-
-
-def _layered_converter(opencc, config, fixes):
-    import json
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        layers = []
-        if fixes:
-            user_path = os.path.join(tmp, "user.txt")
-            with open(user_path, "w", encoding="utf-8") as f:
-                f.writelines(f"{src}\t{dst}\n" for src, dst in fixes)
-            layers.append({"type": "text", "file": user_path})
-        if os.path.isfile(BUILTIN_FIXES_PATH):
-            layers.append({"type": "text", "file": BUILTIN_FIXES_PATH})
-        config["segmentation"]["dict"]["dicts"][:0] = layers
-        config["conversion_chain"][0]["dict"]["dicts"][:0] = layers
-        config_path = os.path.join(tmp, "s2twp_fixes.json")
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(config, f, ensure_ascii=False)
-        return opencc.OpenCC(config_path)  # dictionaries are read here
-
-
-def to_traditional(text, fixes=None):
-    """Simplified → Taiwan Traditional with Taiwan phrasing (OpenCC s2twp).
-
-    The built-in corrections (s2t_fixes.txt) always apply; `fixes` is a list
-    of (source, target) pairs from load_s2t_dict that take precedence. Like
-    OpenCC's own entries they follow its segmentation: an entry applies where
-    the text segments into it, and a longer word wins over a shorter entry.
-    A pair whose source OpenCC leaves unchanged (a wrong Traditional result
-    such as 無麵人) is also applied to the output.
-    """
-    try:
-        import opencc
-    except ImportError as e:
-        raise ImportError(
-            "Simplified-to-Traditional conversion requires opencc. "
-            "Install with: pip install opencc==1.4.1"
-        ) from e
-    fixes = tuple(fixes or ())
-    stock = opencc.OpenCC("s2twp")
-    on_output = {s: d for s, d in fixes if s != d and stock.convert(s) == s}
-    out = _fix_noodle_face(_converter(fixes).convert(text))
-    if on_output:
-        pattern = re.compile("|".join(re.escape(s) for s in sorted(on_output, key=len, reverse=True)))
-        out = pattern.sub(lambda m: on_output[m.group(0)], out)
-    return out
-
-
-# OpenCC segments 白面具 as 白面 (flour) + 具, 和面对 as 和面 (knead) + 对 and
-# 这里面包括 as 这里 + 面包 (bread) + 括, so 面 "face/side" comes out as 麵
-# "noodle". 麵 followed by these is always the face word (面具 面對 面前 …)
-# or 面 + 包括: put 面 back.
-_NOODLE_FACE_RE = re.compile("麵(?=[具對孔臨容貌頰龐紗前談朝積]|包括)")
-
-
-def _fix_noodle_face(text):
-    return _NOODLE_FACE_RE.sub("面", text)
-
 
 def convert_quotes(text):
     """Map curly quotes to corner brackets, character by character."""
@@ -549,35 +396,33 @@ section.volume h1 {
 
 def guess_chinese_tag(text):
     """zh-CN when Simplified-only characters outnumber Traditional-only ones, else zh-TW."""
-    sample = text[:200_000]
-    simplified = sum(1 for ch in sample if ch in _SIMPLIFIED_ONLY)
-    traditional = sum(1 for ch in sample if ch in _TRADITIONAL_ONLY)
-    return "zh-CN" if simplified > traditional else "zh-TW"
+    return "zh-CN" if script_of(text) == "simplified" else "zh-TW"
 
 
 def _is_cjk_tag(language):
     return isinstance(language, str) and language.lower().split("-")[0] in ("zh", "ja", "ko")
 
 
-def render_vertical_epub(text, filename, s2t=False, language=None, s2t_dict=None):
+def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None):
     """Render novel text to vertical EPUB bytes.
 
-    `filename` gives the title when the text names none. With `s2t` the whole
-    text, title included, is converted with OpenCC s2twp, corrected with the
-    `s2t_dict` pairs (see to_traditional), and the book is tagged zh-TW.
-    Otherwise `language` is used when it is a Chinese, Japanese
-    or Korean tag; anything else (unset, or a non-CJK tag a reader would set
-    horizontally) is replaced by zh-CN or zh-TW guessed from the text.
+    `text` comes already converted (process_file runs the Chinese conversion
+    for every format); `zh` is the mode it was converted with ('s2t',
+    's2twp', 't2s' or None) and is applied here to the title taken from
+    `filename`, with the `zh_dict` pairs. The book is tagged zh-TW after a
+    conversion to Traditional and zh-CN after one to Simplified. Otherwise
+    `language` is used when it is a Chinese, Japanese or Korean tag; anything
+    else (unset, or a non-CJK tag a reader would set horizontally) is
+    replaced by zh-CN or zh-TW guessed from the text.
     """
-    if s2t:
-        text = to_traditional(text, s2t_dict)
-        language = "zh-TW"
+    if zh:
+        language = "zh-CN" if zh == "t2s" else "zh-TW"
     elif not _is_cjk_tag(language):
         language = guess_chinese_tag(text)
     text = convert_quotes(text)
     title = os.path.splitext(os.path.basename(filename))[0] or filename
-    if s2t:
-        title = to_traditional(title, s2t_dict)
+    if zh:
+        title = zh_convert(title, zh, zh_dict)
     book = split_book(text, convert_quotes(title))
     return build_epub(book, language)
 

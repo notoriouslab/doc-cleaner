@@ -477,22 +477,34 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
             logger.warning(f"  No content extracted from {filename}")
             return "no_content", None
 
-        # Vertical novel EPUB: structure and convert only. The novel text is never
-        # sent to AI or rewritten by PII redaction. Simplified-to-Traditional
-        # conversion is opt-in through config["output"]["s2t"].
+        # Chinese conversion (opt-in, config["output"]["zh_convert"]): on the
+        # parsed text, before PII redaction and AI, for every format. A text
+        # already in the target script is left alone, so a wrong choice never
+        # rewrites it (s2twp would change its wording).
+        out_cfg = config.get("output", {})
+        zh_mode = out_cfg.get("zh_convert")
+        zh_dict = None
+        if zh_mode and text:
+            from output.zhconvert import already_in_target, load_dict
+            from output.zhconvert import convert as zh_convert
+            dict_path = out_cfg.get("zh_dict")
+            zh_dict = load_dict(dict_path) if dict_path else None
+            if already_in_target(text, zh_mode):
+                logger.warning(f"  {filename} is already in the target script; Chinese conversion skipped")
+            else:
+                text = zh_convert(text, zh_mode, zh_dict)
+
+        # Vertical novel EPUB: structure only. The novel text is never sent to
+        # AI or rewritten by PII redaction.
         if output_format == "vertical":
             if not text or not text.strip():
                 logger.warning(f"  No text to lay out in {filename}")
                 return "no_content", None
-            from output.vertical import load_s2t_dict, render_vertical_epub
-            out_cfg = config.get("output", {})
-            s2t = bool(out_cfg.get("s2t", False))
-            dict_path = out_cfg.get("s2t_dict")
-            s2t_dict = load_s2t_dict(dict_path) if (s2t and dict_path) else None
+            from output.vertical import render_vertical_epub
             content_epub = render_vertical_epub(
                 text, filename,
-                s2t=s2t,
-                s2t_dict=s2t_dict,
+                zh=zh_mode,
+                zh_dict=zh_dict,
                 # Only a CJK tag is kept; unset or non-CJK is guessed from the
                 # text, as a non-CJK tag makes readers set the book horizontally.
                 language=out_cfg.get("epub_language"),
@@ -634,7 +646,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         content_epub = None
         if output_format in ("epub", "both"):
             from output.epub import render_ai_epub, render_raw_epub
-            epub_lang = config.get("output", {}).get("epub_language", "zh-TW")
+            epub_lang = out_cfg.get("epub_language") or ("zh-CN" if zh_mode == "t2s" else "zh-TW")
             if data is not None:
                 content_epub = render_ai_epub(
                     data, filename, source_path=filename, language=epub_lang
@@ -804,10 +816,11 @@ def main():
     parser.add_argument("--summary", action="store_true", help="print JSON summary to stdout after processing")
     parser.add_argument("--format", "-f", choices=["md", "epub", "both", "vertical"], default="md",
                         help="output format (default: md); vertical = Chinese novel EPUB set in vertical columns, no AI")
-    parser.add_argument("--s2t", action="store_true",
-                        help="with --format vertical: convert Simplified to Taiwan Traditional Chinese (needs opencc)")
-    parser.add_argument("--s2t-dict", default=None, metavar="FILE",
-                        help="with --s2t: correction dictionary, one 'source<TAB>target' pair per line")
+    parser.add_argument("--zh", choices=["s2t", "s2twp", "t2s"], default=None,
+                        help="Chinese conversion (needs opencc): s2t = Simplified to Traditional, "
+                             "s2twp = also Taiwan wording, t2s = Traditional to Simplified")
+    parser.add_argument("--zh-dict", default=None, metavar="FILE",
+                        help="with --zh: correction dictionary, one 'source<TAB>target' pair per line")
     parser.add_argument("--dry-run", action="store_true", help="preview without writing files")
     parser.add_argument("--verbose", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version", version=f"doc-cleaner {__version__}")
@@ -851,33 +864,29 @@ def main():
     if args.format == "vertical":
         # Novel text is laid out as is: never build an AI backend for it.
         ai_mode = "none"
-    s2t_on = args.s2t and args.format == "vertical"
-    if args.s2t:
-        if not s2t_on:
-            logger.warning("--s2t only applies to --format vertical; ignoring it")
-        else:
-            # Fail once here, not once per file, when opencc is missing.
-            try:
-                import opencc  # noqa: F401
-            except ImportError:
-                logger.error("--s2t requires opencc. Install with: pip install opencc==1.4.1")
-                sys.exit(EXIT_NO_INPUT)
-            config.setdefault("output", {})["s2t"] = True
-    if args.s2t_dict:
-        if not s2t_on:
-            logger.warning("--s2t-dict only applies with --s2t and --format vertical; ignoring it")
-        elif not os.path.isfile(args.s2t_dict):
-            logger.error(f"--s2t-dict file not found: {args.s2t_dict}")
+    if args.zh:
+        # Fail once here, not once per file, when opencc is missing.
+        try:
+            import opencc  # noqa: F401
+        except ImportError:
+            logger.error("--zh requires opencc. Install with: pip install opencc==1.4.1")
+            sys.exit(EXIT_NO_INPUT)
+        config.setdefault("output", {})["zh_convert"] = args.zh
+    if args.zh_dict:
+        if not args.zh:
+            logger.warning("--zh-dict only applies with --zh; ignoring it")
+        elif not os.path.isfile(args.zh_dict):
+            logger.error(f"--zh-dict file not found: {args.zh_dict}")
             sys.exit(EXIT_NO_INPUT)
         else:
             # A malformed dictionary is a config error, reported once with its line.
-            from output.vertical import load_s2t_dict
+            from output.zhconvert import load_dict
             try:
-                load_s2t_dict(args.s2t_dict)
+                load_dict(args.zh_dict)
             except (ValueError, OSError, UnicodeDecodeError) as e:
-                logger.error(f"--s2t-dict: {e}")
+                logger.error(f"--zh-dict: {e}")
                 sys.exit(EXIT_NO_INPUT)
-            config.setdefault("output", {})["s2t_dict"] = os.path.abspath(args.s2t_dict)
+            config.setdefault("output", {})["zh_dict"] = os.path.abspath(args.zh_dict)
 
     # Collect files
     files = collect_files(args.input)

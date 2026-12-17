@@ -22,8 +22,14 @@ from output.vertical import (
     convert_quotes,
     render_vertical_epub,
     split_book,
-    to_traditional,
 )
+from output.zhconvert import BUILTIN_FIXES_PATH, load_dict
+from output.zhconvert import convert as zh_convert
+
+
+def to_traditional(text, fixes=None):
+    """Simplified → Traditional with Taiwan wording, the novel mode."""
+    return zh_convert(text, "s2twp", fixes)
 
 TXT_NOVEL = (
     "十日终焉·已完结·291.00万字\r\n"
@@ -231,16 +237,18 @@ class TestEpubStructure:
         ncx = _zip(data).read("OEBPS/toc.ncx").decode()
         assert '<meta name="dtb:depth" content="1"/>' in ncx
 
-    def test_language_passes_through_without_s2t(self):
+    def test_language_passes_through_without_conversion(self):
         book = split_book("第1章 一\n甲。\n", "x")
         opf = _zip(build_epub(book, language="zh-CN")).read("OEBPS/content.opf").decode()
         assert "<dc:language>zh-CN</dc:language>" in opf
 
 
 class TestSimplifiedToTraditional:
-    def test_converts_text_and_title_with_taiwan_phrasing(self):
+    def test_converts_title_and_tags_zh_tw(self):
+        """process_file converts the text; render converts the title and tags."""
         pytest.importorskip("opencc")
-        z = _zip(render_vertical_epub(TXT_NOVEL, "十日终焉.txt", s2t=True, language="zh-CN"))
+        text = to_traditional(TXT_NOVEL)
+        z = _zip(render_vertical_epub(text, "十日终焉.txt", zh="s2twp", language="zh-CN"))
         opf = z.read("OEBPS/content.opf").decode()
         assert "<dc:title>十日終焉</dc:title>" in opf
         assert "<dc:language>zh-TW</dc:language>" in opf
@@ -251,6 +259,13 @@ class TestSimplifiedToTraditional:
     def test_off_keeps_simplified(self):
         z = _zip(render_vertical_epub(TXT_NOVEL, "十日终焉.txt"))
         assert "一个老旧的钨丝灯" in z.read("OEBPS/text/c00001.xhtml").decode()
+
+    def test_t2s_tags_zh_cn(self):
+        pytest.importorskip("opencc")
+        z = _zip(render_vertical_epub("第1章 一\n這是。\n", "十日終焉.txt", zh="t2s", language="zh-TW"))
+        opf = z.read("OEBPS/content.opf").decode()
+        assert "<dc:language>zh-CN</dc:language>" in opf
+        assert "<dc:title>十日终焉</dc:title>" in opf
 
     def test_missing_opencc_says_how_to_install(self, monkeypatch):
         monkeypatch.setitem(sys.modules, "opencc", None)
@@ -279,11 +294,11 @@ class TestProcessFile:
         ai.call.assert_not_called()
         assert os.listdir(out) == ["十日终焉_直排.epub"]
 
-    def test_s2t_comes_from_config(self, novel):
+    def test_conversion_comes_from_config(self, novel):
         pytest.importorskip("opencc")
         src, out = novel
         config = load_config(None)
-        config.setdefault("output", {})["s2t"] = True
+        config.setdefault("output", {})["zh_convert"] = "s2twp"
         status, path = process_file(src, None, None, config, out, output_format="vertical")
         assert status == "ok"
         assert "一個老舊" in _zip(open(path, "rb").read()).read("OEBPS/text/c00001.xhtml").decode()
@@ -340,17 +355,15 @@ class TestCli:
         seen = self._main(["-i", src, "-o", out, "-f", "vertical", "--ai", "gemini"], monkeypatch)
         assert seen["ai"] == "none"
         assert seen["output_format"] == "vertical"
-        assert "s2t" not in seen["config"].get("output", {})
+        assert "zh_convert" not in seen["config"].get("output", {})
 
-    def test_s2t_flag_sets_config(self, novel, monkeypatch):
+    @pytest.mark.parametrize("fmt", ["vertical", "md", "epub", "both"])
+    @pytest.mark.parametrize("mode", ["s2t", "s2twp", "t2s"])
+    def test_zh_flag_sets_config_for_every_format(self, novel, monkeypatch, fmt, mode):
+        pytest.importorskip("opencc")
         src, out = novel
-        seen = self._main(["-i", src, "-o", out, "-f", "vertical", "--s2t"], monkeypatch)
-        assert seen["config"]["output"]["s2t"] is True
-
-    def test_s2t_without_vertical_is_ignored(self, novel, monkeypatch):
-        src, out = novel
-        seen = self._main(["-i", src, "-o", out, "-f", "epub", "--ai", "none", "--s2t"], monkeypatch)
-        assert "s2t" not in seen["config"].get("output", {})
+        seen = self._main(["-i", src, "-o", out, "-f", fmt, "--ai", "none", "--zh", mode], monkeypatch)
+        assert seen["config"]["output"]["zh_convert"] == mode
 
 
 class TestEdgeInputs:
@@ -462,7 +475,7 @@ class TestSplitHeadings:
         ]
 
 
-def test_s2t_keeps_face_words_after_flour_like_prefixes():
+def test_face_words_after_flour_like_prefixes():
     pytest.importorskip("opencc")
     assert to_traditional("和面对面，买了白面包") == "和面對面，買了白麵包"
 
@@ -474,15 +487,13 @@ class TestCorrectionDictionary:
         return str(p)
 
     def test_load_tab_comma_comments_and_bom(self, tmp_path):
-        from output.vertical import load_s2t_dict
         path = tmp_path / "fix.txt"
         path.write_bytes("﻿# 註解\n\n无面人\t無面人\n黑面草,黑面草\n无面人\t無面者\n".encode("utf-8"))
-        assert load_s2t_dict(str(path)) == [("无面人", "無面者"), ("黑面草", "黑面草")]
+        assert load_dict(str(path)) == [("无面人", "無面者"), ("黑面草", "黑面草")]
 
     def test_load_rejects_malformed_line(self, tmp_path):
-        from output.vertical import load_s2t_dict
         with pytest.raises(ValueError, match=":2:"):
-            load_s2t_dict(self._dict(tmp_path, "无面人\t無面人\n只有一欄\n"))
+            load_dict(self._dict(tmp_path, "无面人\t無面人\n只有一欄\n"))
 
     def test_simplified_key_is_protected_from_opencc(self):
         pytest.importorskip("opencc")
@@ -515,14 +526,14 @@ class TestCorrectionDictionary:
 
     def test_cli_passes_dictionary_path(self, novel, monkeypatch, tmp_path):
         path = self._dict(tmp_path, "无面人\t無面人\n")
-        seen = TestCli()._main(["-i", novel[0], "-o", novel[1], "-f", "vertical", "--s2t", "--s2t-dict", path],
+        seen = TestCli()._main(["-i", novel[0], "-o", novel[1], "-f", "vertical", "--zh", "s2twp", "--zh-dict", path],
                                monkeypatch)
-        assert seen["config"]["output"]["s2t_dict"] == os.path.abspath(path)
+        assert seen["config"]["output"]["zh_dict"] == os.path.abspath(path)
 
     def test_cli_missing_dictionary_is_a_config_error(self, novel, monkeypatch, tmp_path):
         import cleaner
         monkeypatch.setattr(sys, "argv", ["cleaner.py", "-i", novel[0], "-o", novel[1], "-f", "vertical",
-                                          "--s2t", "--s2t-dict", str(tmp_path / "nope.txt")])
+                                          "--zh", "s2twp", "--zh-dict", str(tmp_path / "nope.txt")])
         with pytest.raises(SystemExit) as e:
             cleaner.main()
         assert e.value.code == 2
@@ -531,16 +542,16 @@ class TestCorrectionDictionary:
         import cleaner
         path = self._dict(tmp_path, "无面人\t無面人\n只有一欄\n")
         monkeypatch.setattr(sys, "argv", ["cleaner.py", "-i", novel[0], "-o", novel[1], "-f", "vertical",
-                                          "--s2t", "--s2t-dict", path])
+                                          "--zh", "s2twp", "--zh-dict", path])
         with pytest.raises(SystemExit) as e:
             cleaner.main()
         assert e.value.code == 2
         assert ":2:" in caplog.text  # the bad line is named
 
-    def test_cli_s2t_without_opencc_is_a_config_error(self, novel, monkeypatch):
+    def test_cli_zh_without_opencc_is_a_config_error(self, novel, monkeypatch):
         import cleaner
         monkeypatch.setitem(sys.modules, "opencc", None)  # import opencc → ImportError
-        monkeypatch.setattr(sys, "argv", ["cleaner.py", "-i", novel[0], "-o", novel[1], "-f", "vertical", "--s2t"])
+        monkeypatch.setattr(sys, "argv", ["cleaner.py", "-i", novel[0], "-o", novel[1], "-f", "vertical", "--zh", "s2twp"])
         with pytest.raises(SystemExit) as e:
             cleaner.main()
         assert e.value.code == 2
@@ -549,7 +560,7 @@ class TestCorrectionDictionary:
         pytest.importorskip("opencc")
         src, out = novel
         config = load_config(None)
-        config.setdefault("output", {}).update(s2t=True, s2t_dict=self._dict(tmp_path, "钨丝灯\t鎢絲燈泡\n"))
+        config.setdefault("output", {}).update(zh_convert="s2twp", zh_dict=self._dict(tmp_path, "钨丝灯\t鎢絲燈泡\n"))
         status, path = process_file(src, None, None, config, out, output_format="vertical")
         assert status == "ok"
         assert "鎢絲燈泡" in _zip(open(path, "rb").read()).read("OEBPS/text/c00001.xhtml").decode()
@@ -557,8 +568,7 @@ class TestCorrectionDictionary:
 
 class TestBuiltinFixes:
     def test_file_parses_and_cites_sources(self):
-        from output.vertical import BUILTIN_FIXES_PATH, load_s2t_dict
-        entries = load_s2t_dict(BUILTIN_FIXES_PATH)
+        entries = load_dict(BUILTIN_FIXES_PATH)
         assert len(entries) > 150
         header = open(BUILTIN_FIXES_PATH, encoding="utf-8").read(3000)
         assert "Apache-2.0" in header and "sts-lib" in header
@@ -588,12 +598,12 @@ class TestBuiltinFixes:
         """If OpenCC cannot open the layered config, the book still converts,
         without corrections, and the loss is logged."""
         pytest.importorskip("opencc")
-        import output.vertical as v
+        import output.zhconvert as v
 
         def boom(*_a, **_k):
             raise RuntimeError("x.json not found or not accessible.")
 
         monkeypatch.setattr(v, "_layered_converter", boom)
         monkeypatch.setattr(v, "_converters", {})
-        assert v.to_traditional("可以去补领这周的薪水") == "可以去補領這周的薪水"  # stock s2twp
-        assert "s2t corrections not applied" in caplog.text
+        assert v.convert("可以去补领这周的薪水", "s2twp") == "可以去補領這周的薪水"  # stock s2twp
+        assert "Chinese corrections not applied" in caplog.text

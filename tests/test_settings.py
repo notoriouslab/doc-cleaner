@@ -24,7 +24,8 @@ def test_defaults_shape():
         "last_input_dir": None,
         "output_format": "md",
         "lang": None,
-        "s2t": False,
+        "zh_convert": "none",
+        "tw_phrases": False,
     }
 
 
@@ -165,21 +166,25 @@ def test_lang_corrupt_values_fall_back(data_dir):
         assert settings.load()["lang"] is None
 
 
-def test_s2t_default_is_off(data_dir):
-    assert settings.load()["s2t"] is False
+def test_zh_defaults(data_dir):
+    data = settings.load()
+    assert data["zh_convert"] == "none" and data["tw_phrases"] is False
 
 
-def test_s2t_round_trip(data_dir):
-    for value in (True, False):
-        data = settings.load()
-        data["s2t"] = value
-        settings.save(data)
-        assert settings.load()["s2t"] is value
+def test_zh_round_trip(data_dir):
+    for value in ("s2t", "t2s", "none"):
+        for tw in (True, False):
+            data = settings.load()
+            data.update(zh_convert=value, tw_phrases=tw)
+            settings.save(data)
+            loaded = settings.load()
+            assert loaded["zh_convert"] == value and loaded["tw_phrases"] is tw
 
 
-def test_s2t_corrupt_values_fall_back(data_dir):
+def test_zh_corrupt_values_fall_back(data_dir):
     data_dir.mkdir(parents=True, exist_ok=True)
-    for bad in (1, 0, "true", None, [True], {"v": True}):
+    for bad in ("s2twp", "S2T", 1, None, ["s2t"]):
         (data_dir / settings.SETTINGS_FILENAME).write_text(
-            json.dumps({"version": 1, "s2t": bad}), encoding="utf-8")
-        assert settings.load()["s2t"] is False
+            json.dumps({"version": 1, "zh_convert": bad, "tw_phrases": "yes"}), encoding="utf-8")
+        data = settings.load()
+        assert data["zh_convert"] == "none" and data["tw_phrases"] is False
