@@ -52,10 +52,19 @@ jobs:
         # --adhoc-sign is macOS-only; Windows uses its own signing mechanism
         run: briefcase package windows
 
+      # A branch name such as feat/x holds a "/", which artifact names forbid;
+      # a tag (v1.7.2) comes out unchanged.
+      - name: Artifact name
+        id: artifact
+        shell: pwsh
+        run: |
+          $name = "Doc-Cleaner-Windows-" + ($env:GITHUB_REF_NAME -replace '[\\/:*?"<>|]', '-')
+          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Doc-Cleaner-Windows-${{ github.ref_name }}
+          name: ${{ steps.artifact.outputs.name }}
           path: dist/*.msi
           retention-days: 30
 
