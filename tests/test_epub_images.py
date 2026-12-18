@@ -9,6 +9,7 @@ Markdown/XML characters.
 """
 import io
 import os
+import posixpath
 import re
 import struct
 import zipfile
@@ -221,7 +222,8 @@ def _check_book(zf):
         if n.endswith(".xhtml"):
             doc = etree.fromstring(zf.read(n))     # raises on malformed XML
             for src in doc.xpath("//*[local-name()='img']/@src"):
-                assert os.path.normpath(os.path.join(os.path.dirname(n), src)) in names
+                # zip member names always use "/", on Windows too
+                assert posixpath.normpath(posixpath.join(posixpath.dirname(n), src)) in names
                 srcs.append(src)
             assert b"epub-img:" not in zf.read(n)
     return opf, srcs
