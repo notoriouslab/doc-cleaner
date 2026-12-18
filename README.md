@@ -17,8 +17,8 @@
 
 | 平台 | 下載 | 架構 |
 |------|------|------|
-| **macOS** | [Doc Cleaner-1.8.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.dmg) | Universal（Intel + Apple Silicon） |
-| **Windows** | [Doc Cleaner-1.8.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.8.0/Doc.Cleaner-1.8.0.msi) | x86_64（含 ARM Windows） |
+| **macOS** | [Doc Cleaner-1.9.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.0/Doc.Cleaner-1.9.0.dmg) | Universal（Intel + Apple Silicon） |
+| **Windows** | [Doc Cleaner-1.9.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.0/Doc.Cleaner-1.9.0.msi) | x86_64（含 ARM Windows） |
 
 <sub>macOS 版已通過 Apple 公證，下載後直接雙擊即可開啟。</sub>
 
@@ -272,7 +272,7 @@ python cleaner.py --input document.pdf --ai none --summary
 ```
 
 ```json
-{"version":"1.8.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
+{"version":"1.9.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
 ### notoriouslab 其他工具

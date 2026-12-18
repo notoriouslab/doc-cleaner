@@ -1,4 +1,4 @@
-Doc Cleaner v1.8.0
+Doc Cleaner v1.9.0
 ==================
 
 文件清洗工具——將各種文件轉換為 Markdown 格式。
@@ -8,9 +8,9 @@ Doc Cleaner v1.8.0
 【使用方法】
 
 1. 開啟 App
-2. 點「選擇檔案」按鈕，或將文件拖放到視窗中
+2. 點「選擇檔案」按鈕，或將文件拖放到視窗左邊
    （也可直接拖放整個資料夾，會自動轉換裡面所有支援的檔案，含子資料夾）
-3. 選擇輸出位置：
+3. 在右邊選擇輸出位置：
    • 同資料夾 — 輸出檔放在原始檔案旁邊
    • 桌面 — 所有輸出集中放在桌面
    • 選擇資料夾… — 自選任一資料夾（會記住，下次沿用）
@@ -19,10 +19,11 @@ Doc Cleaner v1.8.0
    • EPUB 電子書 (.epub) — 可直接在電子書閱讀器開啟
    • 雙格式 — 同時輸出 .md 與 .epub
    • 直排小說 EPUB — txt／epub 小說排成直排電子書，自動分卷分章
-   中文（會記住）：不轉換、簡體轉繁體（可勾「改用台灣用語」）、繁體轉簡體
-5. 按「轉換」
-6. 完成後可點「預覽」直接在 App 內檢視轉好的 Markdown
-   （僅 Markdown 輸出可預覽），或點「在 Finder 顯示」查看輸出檔案
+   中文（會記住）：不轉換、簡體轉繁體、簡體轉繁體（台灣用語）、繁體轉簡體
+   EPUB 封面與插圖（會記住）：預設保留；清單裡有 EPUB 時才能切換
+5. 按「轉換 N 個檔案」，每個檔案的結果直接顯示在左邊清單上
+6. 完成後可點「預覽」直接在 App 內檢視轉好的 Markdown（含圖片；
+   僅 Markdown 輸出可預覽），或點「在 Finder 顯示」查看輸出檔案
 
 
 【支援格式】
@@ -39,7 +40,7 @@ Doc Cleaner v1.8.0
 • NUMBERS  — Apple Numbers 試算表，每個表格分節輸出
 • KEY      — Apple Keynote 簡報，每張投影片分節（依閱讀順序）
 • PAGES    — Apple Pages 文件（見下方注意事項）
-• EPUB     — 電子書，依章節分節，含書名與作者
+• EPUB     — 電子書，依章節分節，含書名與作者；封面與插圖一併保留
 • JSONL    — Claude Code 對話記錄
 • TXT / MD — 純文字直接輸出
 
@@ -66,7 +67,7 @@ Doc Cleaner v1.8.0
 ====================================================================
 
 
-Doc Cleaner v1.8.0
+Doc Cleaner v1.9.0
 ==================
 
 A document-cleaning tool — converts various documents to Markdown.
@@ -76,10 +77,10 @@ Plain-text extraction. No AI, no network, no configuration.
 [How to use]
 
 1. Open the app
-2. Click "Choose Files", or drag documents into the window
+2. Click "Choose Files", or drag documents onto the left of the window
    (you can also drop a whole folder — every supported file inside it,
    including subfolders, is converted)
-3. Pick an output location:
+3. On the right, pick an output location:
    • Same folder — the output sits next to the source file
    • Desktop — all output collected on the Desktop
    • Choose folder… — pick any folder (remembered for next time)
@@ -89,11 +90,14 @@ Plain-text extraction. No AI, no network, no configuration.
    • Both — writes .md and .epub together
    • Vertical Chinese novel EPUB — a txt/epub novel set vertically, with
      volumes and chapters detected
-   Chinese (remembered): no conversion, Simplified → Traditional (tick "Use
-   Taiwan wording" for Taiwan terms), or Traditional → Simplified
-5. Click "Convert"
-6. When done, click "Preview" to view the converted Markdown in-app
-   (Markdown output only), or "Show in Finder" to view the output file
+   Chinese (remembered): no conversion, Simplified → Traditional,
+   Simplified → Traditional (Taiwan wording), or Traditional → Simplified
+   EPUB cover and illustrations (remembered): kept by default; the switch
+   can be changed when an EPUB is in the list
+5. Click "Convert N files"; each file's result shows in the list on the left
+6. When done, click "Preview" to view the converted Markdown in-app, with
+   its pictures (Markdown output only), or "Show in Finder" to view the
+   output file
 
 
 [Supported formats]
@@ -110,7 +114,8 @@ Plain-text extraction. No AI, no network, no configuration.
 • NUMBERS  — Apple Numbers spreadsheets, one section per table
 • KEY      — Apple Keynote, one section per slide (in reading order)
 • PAGES    — Apple Pages documents (see Notes below)
-• EPUB     — e-books, one section per chapter, with title and author
+• EPUB     — e-books, one section per chapter, with title and author; the
+             cover and illustrations are kept
 • JSONL    — Claude Code conversation transcripts
 • TXT / MD — plain text, passed through
 
