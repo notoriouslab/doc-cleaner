@@ -99,17 +99,25 @@ def split_figures(text, images):
     """Move each large picture inside a line of text onto a line of its own.
 
     Small pictures stay where they are; a picture whose size cannot be read
-    stays too, as before."""
+    stays too, as before. Each picture's size is read once, however many
+    markers point at it."""
+    figure = {}
+
+    def is_big(name):
+        if name not in figure:
+            figure[name] = is_figure(images.get(name, b""))
+        return figure[name]
+
     out = []
     for line in text.split("\n"):
         marks = list(MARKER_RE.finditer(line))
-        big = [m for m in marks if is_figure(images.get(m.group(2), b""))]
+        big = {m.start() for m in marks if is_big(m.group(2))}
         if not big or only_pictures(line):
             out.append(line)
             continue
         pieces, cur, pos = [], "", 0
         for m in marks:
-            if m in big:
+            if m.start() in big:
                 cur += line[pos:m.start()]
                 if cur.strip():
                     pieces.append(cur.strip())
@@ -130,6 +138,9 @@ def split_figures(text, images):
 # px and draws an empty frame instead; 1600 px is still sharp on a tablet,
 # and keeps the book small and quick to page through on e-paper.
 EBOOK_MAX_SIDE = 1600
+# A picture of more pixels than this is left as it is: decoding it to scale it
+# would take hundreds of MB (a small file can declare a huge canvas).
+EBOOK_MAX_PIXELS = 50_000_000
 
 
 def for_ebook(images, max_side=EBOOK_MAX_SIDE):
@@ -140,7 +151,8 @@ def for_ebook(images, max_side=EBOOK_MAX_SIDE):
     out = dict(images)
     for name, data in images.items():
         size = pixel_size(data)
-        if size is None or max(size) <= max_side or name.endswith(".gif"):
+        if (size is None or max(size) <= max_side or name.endswith(".gif")
+                or size[0] * size[1] > EBOOK_MAX_PIXELS):
             continue
         try:
             out[name] = _scaled(data, max_side)

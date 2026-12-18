@@ -33,8 +33,12 @@ _ALLOWED_SCHEMES = ("http://", "https://", "mailto:")
 # A picture: ![alt](path) or ![alt](<path>). Matched on the raw text (before
 # escaping) so the angle-bracket form and paths holding "&" reach the loader as
 # written; the path never reaches the output, only what the loader returns.
-_PICTURE_RE = re.compile(r"!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))\)")
+# Bounded quantifiers: unbounded ones scan to the end of the text from every
+# `![` and make an unclosed run like `![a](<![a](<...` quadratic (red team).
+_PICTURE_RE = re.compile(r"!\[([^\]\n]{0,500})\]\((?:<([^>\n]{1,1000})>|([^)\s]{1,1000}))\)")
 # The only src an <img> may carry: an inline raster picture, nothing else.
+# Bounded for the same reason as _PICTURE_RE: `[a](` repeated was quadratic.
+_LINK_RE = re.compile(r"\[([^\]]{0,1000})\]\(([^)]{1,2000})\)")
 _DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$")
 
 # A table delimiter row as the parsers actually emit it: "| --- | --- |"
@@ -98,7 +102,7 @@ def _inline(text, loader=None):
     # 2) Escape everything else (markers like * _ [ ] ( ) survive escaping).
     tmp = html.escape(tmp, quote=True)
     # 3) Links — operate on the escaped string; href value stays escaped.
-    tmp = re.sub(r"\[([^\]]*)\]\(([^)]+)\)", _link_sub, tmp)
+    tmp = _LINK_RE.sub(_link_sub, tmp)
     # 4) Bold before italic.
     tmp = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", tmp)
     tmp = re.sub(r"__([^_]+)__", r"<strong>\1</strong>", tmp)

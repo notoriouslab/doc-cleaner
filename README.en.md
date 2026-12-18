@@ -34,14 +34,14 @@
 
 - 📄 **Documents to Markdown**: Word, Excel, PowerPoint, PDF, Apple Keynote/Numbers, EPUB and more, as plain text you can read, search or hand to an AI
 - 📊 **Tables preserved**: tables in Word, Excel and PDF become Markdown tables with every number intact, statements and reports included
-- 📖 **Novel e-books**: a txt/epub novel becomes a vertical or horizontal EPUB, with volumes and chapters detected and a contents page; books of a thousand chapters open fine. The vertical edition uses corner-bracket quotes and upright Latin letters and digits, suited to e-paper readers
+- 📖 **Novel e-books**: a txt/epub novel becomes a vertical or horizontal EPUB, with volumes and chapters detected and a contents page; books of a thousand chapters open fine. The vertical edition uses corner-bracket quotes and short runs of Latin letters and digits upright, suited to e-paper readers
 - 🀄 **Simplified/Traditional Chinese**: any output can go Simplified → Traditional (optionally with Taiwan wording) or Traditional → Simplified; a document already in the target script is left alone
 - 🈶 **No garbled Chinese**: Big5, GBK, UTF-16 and other encodings are detected automatically
 - 🔒 **Private**: plain extraction by default, with no API key and no network; when you want AI cleanup, a local Ollama model works too
 
-<img src="docs/screenshots/epub-books.png" height="320" alt="A converted EPUB in Apple Books, with the source book's cover as its cover"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="A page of a vertical EPUB in Apple Books: text set top to bottom, right to left, with an illustration kept and Latin letters and digits upright">
+<img src="docs/screenshots/epub-books.png" height="320" alt="A converted EPUB in Apple Books, with the source book's cover as its cover"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="A page of a vertical EPUB in Apple Books: text set top to bottom, right to left, with an illustration kept and short runs of Latin letters and digits upright">
 
-<sub>Converted EPUBs in Apple Books: the source book's cover becomes the cover (left); the vertical edition keeps the illustrations and sets Latin letters and digits upright (right). The book is the author's own report</sub>
+<sub>Converted EPUBs in Apple Books: the source book's cover becomes the cover (left); the vertical edition keeps the illustrations and sets short runs of Latin letters and digits upright (right). The book is the author's own report</sub>
 
 <img src="docs/screenshots/x4-cover.png" width="240" alt="The same vertical EPUB's cover on an Xteink X4 e-paper reader"> <img src="docs/screenshots/x4-figure.png" width="240" alt="An illustration page of the same vertical EPUB on an Xteink X4">
 

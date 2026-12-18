@@ -196,6 +196,7 @@ _HTML = """<!DOCTYPE html>
     .toggle input:disabled + .sw { opacity: .5; }
     #keep-images-row.dim { opacity: .55; }
     #keep-images-row.dim .toggle { cursor: default; }
+    #keep-images-row.dim { user-select: none; -webkit-user-select: none; pointer-events: none; }
     #keep-images-hint { font-size: 11px; color: #8e8e93; display: none; }
     #keep-images-row.dim #keep-images-hint { display: block; }
     .spacer { flex: 1; }

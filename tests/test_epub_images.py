@@ -457,3 +457,19 @@ class TestEbookSize:
         if fmt == "both":
             folder = tmp_path / "out" / "book_images"
             assert big in [p.read_bytes() for p in folder.iterdir()]
+
+
+class TestPictureSizeIsReadOnce:
+    def test_split_figures_reads_each_picture_once(self, monkeypatch):
+        calls = []
+        real = pictures.pixel_size
+        monkeypatch.setattr(pictures, "pixel_size", lambda d: (calls.append(1), real(d))[1])
+        imgs = {"img0001.png": _sized(2000, 1000)}
+        m = pictures.marker("img0001.png")
+        pictures.split_figures(f"字 {m} 字 {m}\n\n字 {m}", imgs)
+        assert len(calls) == 1
+
+    def test_huge_pixel_count_is_not_scaled(self, monkeypatch):
+        monkeypatch.setattr(pictures, "EBOOK_MAX_PIXELS", 1000)
+        big = _sized(2000, 1000)
+        assert pictures.for_ebook({"img0001.png": big})["img0001.png"] is big

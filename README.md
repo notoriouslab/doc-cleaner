@@ -34,14 +34,14 @@
 
 - 📄 **文件轉 Markdown**：Word、Excel、PowerPoint、PDF、Apple Keynote／Numbers、EPUB 等，轉成可以直接閱讀、搜尋、交給 AI 的純文字
 - 📊 **表格保留**：Word、Excel、PDF 裡的表格轉成 Markdown 表格，數字不跑掉；對帳單、報表也適用
-- 📖 **小說電子書**：txt／epub 小說轉成直排或橫排 EPUB，自動分卷分章、附目錄，上千章的長篇也能順利打開；直排版引號改「」、英數字直立，適合電子紙閱讀器
+- 📖 **小說電子書**：txt／epub 小說轉成直排或橫排 EPUB，自動分卷分章、附目錄，上千章的長篇也能順利打開；直排版引號改「」、短英數字直立，適合電子紙閱讀器
 - 🀄 **簡繁轉換**：任何輸出都能簡轉繁（可選台灣用語）或繁轉簡；文件本來就是目標字體時自動跳過，不會誤改用語
 - 🈶 **中文不亂碼**：Big5、GBK、UTF-16 等編碼自動辨識
 - 🔒 **隱私**：預設純文字抽取，不需要 API key、不連網；需要 AI 整理時也可以用本機的 Ollama
 
-<img src="docs/screenshots/epub-books.png" height="320" alt="轉出的 EPUB 放進 Apple 圖書，原書的封面成為書封"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="直排 EPUB 在 Apple 圖書中的一頁：文字由右至左直排，內文插圖保留，英數字直立">
+<img src="docs/screenshots/epub-books.png" height="320" alt="轉出的 EPUB 放進 Apple 圖書，原書的封面成為書封"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="直排 EPUB 在 Apple 圖書中的一頁：文字由右至左直排，內文插圖保留，短英數字直立">
 
-<sub>轉出的 EPUB 放進 Apple 圖書：原書封面就是書封（左）；直排版保留內文插圖，英數字直立（右）。書為作者自己的報告</sub>
+<sub>轉出的 EPUB 放進 Apple 圖書：原書封面就是書封（左）；直排版保留內文插圖，短英數字直立（右）。書為作者自己的報告</sub>
 
 <img src="docs/screenshots/x4-cover.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 電子紙閱讀器上的封面"> <img src="docs/screenshots/x4-figure.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 上的內文插圖頁">
 

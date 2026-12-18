@@ -706,6 +706,8 @@ class TestTwoPaneLayout:
         # greyed out means it cannot be switched, not only that it looks faint
         assert "document.getElementById('opt-keep-images').disabled = busy || !hasEpub();" in html
         assert "#keep-images-row.dim .toggle { cursor: default; }" in html
+        # nor can its text be drag-selected
+        assert "#keep-images-row.dim { user-select: none; -webkit-user-select: none; pointer-events: none; }" in html
         # setBusy unlocks every input, then renderFiles locks the switch again
         set_busy = html[html.index("function setBusy(b)"):]
         set_busy = set_busy[:set_busy.index("\n    }\n")]

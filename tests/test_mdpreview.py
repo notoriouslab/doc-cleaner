@@ -282,3 +282,27 @@ class TestPlaceholdersNeverReachAnHref:
     def test_no_markup_inside_href(self, md):
         out = render(md, image_loader=_Loader())
         assert "<a " not in out
+
+
+class TestPictureParsingStaysLinear:
+    """Red team 2026-12-19: an unclosed `![a](<` run made picture parsing quadratic."""
+
+    def test_unclosed_picture_runs_render_quickly(self):
+        import time
+        t = time.monotonic()
+        out = render("![a](<" * 8000, image_loader=_Loader())
+        assert time.monotonic() - t < 1.0
+        assert "<img" not in out
+
+    def test_unclosed_link_runs_render_quickly(self):
+        import time
+        t = time.monotonic()
+        render("[a](" * 12000)
+        render("[a](x" * 9000)
+        assert time.monotonic() - t < 1.0
+
+    def test_long_but_bounded_paths_still_load(self):
+        loader = _Loader()
+        path = "d" * 900 + "/a.png"
+        assert "<img" in render(f"![x]({path})", image_loader=loader)
+        assert loader.paths == [path]
