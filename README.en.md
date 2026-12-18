@@ -39,9 +39,13 @@
 - 🈶 **No garbled Chinese**: Big5, GBK, UTF-16 and other encodings are detected automatically
 - 🔒 **Private**: plain extraction by default, with no API key and no network; when you want AI cleanup, a local Ollama model works too
 
-<img src="docs/screenshots/app-preview.png" width="720" alt="Post-conversion preview: an EPUB converted to Markdown shows its cover picture">
+<img src="docs/screenshots/epub-books.png" height="320" alt="A converted EPUB in Apple Books, with the source book's cover as its cover"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="A page of a vertical EPUB in Apple Books: text set top to bottom, right to left, with an illustration kept and Latin letters and digits upright">
 
-<sub>Post-conversion preview: an EPUB converted to Markdown keeps its cover and illustrations (synthetic demo book)</sub>
+<sub>Converted EPUBs in Apple Books: the source book's cover becomes the cover (left); the vertical edition keeps the illustrations and sets Latin letters and digits upright (right). The book is the author's own report</sub>
+
+<img src="docs/screenshots/x4-cover.png" width="240" alt="The same vertical EPUB's cover on an Xteink X4 e-paper reader"> <img src="docs/screenshots/x4-figure.png" width="240" alt="An illustration page of the same vertical EPUB on an Xteink X4">
+
+<sub>The same book on an Xteink X4 e-paper reader (480 x 800), captured on the device: the cover and an illustration page</sub>
 
 ## How to use
 

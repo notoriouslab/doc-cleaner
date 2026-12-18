@@ -125,6 +125,47 @@ def split_figures(text, images):
     return "\n".join(out)
 
 
+# The longest side, in pixels, of a picture inside an EPUB we write. Witch
+# Reader on the Xteink X4 refuses a PNG wider than 2048 or taller than 3072
+# px and draws an empty frame instead; 1600 px is still sharp on a tablet,
+# and keeps the book small and quick to page through on e-paper.
+EBOOK_MAX_SIDE = 1600
+
+
+def for_ebook(images, max_side=EBOOK_MAX_SIDE):
+    """A copy of `images` with each picture larger than max_side scaled down.
+
+    PNG, JPEG and WebP keep their format (and name). GIF, which may be
+    animated, and any picture that cannot be read are kept as they are."""
+    out = dict(images)
+    for name, data in images.items():
+        size = pixel_size(data)
+        if size is None or max(size) <= max_side or name.endswith(".gif"):
+            continue
+        try:
+            out[name] = _scaled(data, max_side)
+        except Exception:
+            pass  # keep the original: a large picture beats none
+    return out
+
+
+def _scaled(data, max_side):
+    from PIL import Image
+    with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP")) as im:
+        fmt = im.format
+        if im.mode == "P":
+            im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+        elif fmt == "JPEG" and im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        im.thumbnail((max_side, max_side), Image.LANCZOS)
+        buf = io.BytesIO()
+        if fmt == "JPEG":
+            im.save(buf, "JPEG", quality=85)
+        else:
+            im.save(buf, fmt)
+        return buf.getvalue()
+
+
 def is_cover(name):
     return name.startswith("cover.")
 

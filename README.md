@@ -39,9 +39,13 @@
 - 🈶 **中文不亂碼**：Big5、GBK、UTF-16 等編碼自動辨識
 - 🔒 **隱私**：預設純文字抽取，不需要 API key、不連網；需要 AI 整理時也可以用本機的 Ollama
 
-<img src="docs/screenshots/app-preview.png" width="720" alt="轉後預覽：EPUB 轉成 Markdown 後，封面圖片也一起顯示">
+<img src="docs/screenshots/epub-books.png" height="320" alt="轉出的 EPUB 放進 Apple 圖書，原書的封面成為書封"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="直排 EPUB 在 Apple 圖書中的一頁：文字由右至左直排，內文插圖保留，英數字直立">
 
-<sub>轉後預覽：EPUB 轉成 Markdown 之後，封面和插圖也一起保留（示範書，內容為虛構）</sub>
+<sub>轉出的 EPUB 放進 Apple 圖書：原書封面就是書封（左）；直排版保留內文插圖，英數字直立（右）。書為作者自己的報告</sub>
+
+<img src="docs/screenshots/x4-cover.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 電子紙閱讀器上的封面"> <img src="docs/screenshots/x4-figure.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 上的內文插圖頁">
+
+<sub>同一本書在 Xteink X4 電子紙閱讀器（480×800）上的實機截圖：封面與內文插圖</sub>
 
 ## 怎麼用
 

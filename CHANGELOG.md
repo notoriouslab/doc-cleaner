@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- **Large pictures showed as empty frames on the Xteink X4**: Witch Reader decodes PNGs of at most 2048 x 3072 px. Pictures in EPUB and vertical EPUB output are now scaled down to 1600 px on the longer side (PNG, JPEG and WebP keep their format; GIFs are left as they are). The Markdown picture folder keeps the originals
 - **An EPUB converted to "both" beside itself overwrote the source book**: only the `.md` name was checked for a clash, so the new `.epub` replaced the original. Every file a run writes is now checked
 - **One file that crashed the converter stopped the app's batch** and left the window locked; it now shows as failed and the batch goes on
 - **Quitting the app after converting a PDF could crash it** (macOS showed a "Python quit unexpectedly" report): PyMuPDF's exit-time warning flush called back into Python after it had shut down. The app now stops MuPDF calling into Python before the window opens

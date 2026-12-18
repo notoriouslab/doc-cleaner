@@ -435,6 +435,13 @@ def parse_file(filepath, config, pictures=None):
     return text, images
 
 
+
+def _images_for_ebook(pictures):
+    """The pictures an EPUB carries: scaled down for e-readers. The Markdown
+    picture folder keeps the originals."""
+    from output import images as pics
+    return pics.for_ebook(pictures)
+
 def process_file(filepath, ai_backend, prompt, config, output_dir, output_format="md", dry_run=False):
     """
     Process a single file: parse → (optional AI) → Markdown/EPUB output.
@@ -526,7 +533,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 # Only a CJK tag is kept; unset or non-CJK is guessed from the
                 # text, as a non-CJK tag makes readers set the book horizontally.
                 language=out_cfg.get("epub_language"),
-                images=pictures,
+                images=pictures and _images_for_ebook(pictures),
             )
             epub_path = os.path.join(output_dir, f"{stem}.epub")
             try:
@@ -664,17 +671,18 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         # 2. Render EPUB if needed
         content_epub = None
         if output_format in ("epub", "both"):
+            pictures_for_ebook = pictures and _images_for_ebook(pictures)
             from output.epub import render_ai_epub, render_raw_epub
             epub_lang = out_cfg.get("epub_language") or ("zh-CN" if zh_mode == "t2s" else "zh-TW")
             if data is not None:
                 content_epub = render_ai_epub(
                     data, filename, source_path=filename, language=epub_lang,
-                    images=pictures,
+                    images=pictures_for_ebook,
                 )
             else:
                 content_epub = render_raw_epub(
                     text, filename, source_path=filename, language=epub_lang,
-                    images=pictures,
+                    images=pictures_for_ebook,
                 )
 
         # Define safe write helper

@@ -415,3 +415,45 @@ class TestLargePictureInText:
         big = re.findall(r'<img src="\.\./images/(img\d+\.png)" alt="小島別墅"([^>]*)>', pages)
         assert big and all('class="inline"' not in attrs for _, attrs in big)
         assert 'class="inline"' in pages      # the 1x1 icon in chapter 1 stays inline
+
+
+# ── pictures in an EPUB are no larger than an e-reader decodes ─────────────────
+
+class TestEbookSize:
+    def test_large_png_and_jpeg_are_scaled_to_1600(self):
+        out = pictures.for_ebook({"img0001.png": _sized(2914, 1369), "img0002.jpg": _sized(1200, 2400, "JPEG")})
+        assert pictures.pixel_size(out["img0001.png"]) == (1600, 752)
+        assert pictures.sniff_ext(out["img0001.png"]) == ".png"
+        assert pictures.pixel_size(out["img0002.jpg"]) == (800, 1600)
+        assert pictures.sniff_ext(out["img0002.jpg"]) == ".jpg"
+
+    def test_small_gif_and_unreadable_pictures_are_untouched(self):
+        small, gif = _sized(1600, 900), _sized(2000, 100, "GIF")
+        src = {"img0001.png": small, "img0002.gif": gif, "img0003.jpg": JPEG}
+        out = pictures.for_ebook(src)
+        assert out == src and out is not src
+
+    def test_palette_png_keeps_its_transparency(self):
+        from PIL import Image
+        im = Image.new("P", (2000, 2000), 0)
+        im.info["transparency"] = 0
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        out = pictures.for_ebook({"img0001.png": buf.getvalue()})["img0001.png"]
+        with Image.open(io.BytesIO(out)) as small:
+            assert small.size == (1600, 1600) and small.mode == "RGBA"
+            assert small.getpixel((0, 0))[3] == 0
+
+    @pytest.mark.parametrize("fmt", ["both", "vertical"])
+    def test_epub_gets_the_small_copy_markdown_the_original(self, tmp_path, config, fmt):
+        big = _sized(2914, 1369)
+        src = _book(tmp_path, chapter2=BIG_IN_TEXT, extra={"OEBPS/image/big.png": big})
+        status, path = process_file(src, None, None, config, str(tmp_path / "out"), output_format=fmt)
+        assert status == "ok"
+        epub_path = path if fmt == "vertical" else path[:-3] + ".epub"
+        zf = zipfile.ZipFile(epub_path)
+        sizes = [pictures.pixel_size(zf.read(n)) for n in zf.namelist() if n.endswith(".png")]
+        assert (1600, 752) in sizes and (2914, 1369) not in sizes
+        if fmt == "both":
+            folder = tmp_path / "out" / "book_images"
+            assert big in [p.read_bytes() for p in folder.iterdir()]
