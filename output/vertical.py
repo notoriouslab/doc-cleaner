@@ -28,6 +28,7 @@ import re
 import uuid
 import zipfile
 
+from output import images as pictures
 from output.epub import _xml_escape
 from output.zhconvert import convert as zh_convert
 from output.zhconvert import script_of
@@ -83,6 +84,14 @@ _LEADING_ZEROS_RE = re.compile(r"^第0+(?=\d)")
 _SPACES_RE = re.compile(r"[\s\u3000]+")
 
 FRONT_TITLE = "前言"
+
+# In a vertical column a picture in the text is as wide as the column.
+_PICTURE_CSS = """\
+img.inline {
+  width: 1em;
+  height: auto;
+}
+"""
 
 # A line with no letter, digit or CJK character (* * *, ———, ～～～) is decoration.
 _DECORATION_RE = re.compile(r"^[^\w\u3400-\u9fff]+$")
@@ -426,7 +435,7 @@ def _is_cjk_tag(language):
     return isinstance(language, str) and language.lower().split("-")[0] in ("zh", "ja", "ko")
 
 
-def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None):
+def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, images=None):
     """Render novel text to vertical EPUB bytes.
 
     `text` comes already converted (process_file runs the Chinese conversion
@@ -437,6 +446,9 @@ def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None):
     `language` is used when it is a Chinese, Japanese or Korean tag; anything
     else (unset, or a non-CJK tag a reader would set horizontally) is
     replaced by zh-CN or zh-TW guessed from the text.
+
+    `images` ({name: bytes}, from the EPUB parser) holds the pictures the
+    text's markers name; a cover gets a page of its own before the title.
     """
     if zh:
         language = "zh-CN" if zh == "t2s" else "zh-TW"
@@ -446,12 +458,32 @@ def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None):
     title = os.path.splitext(os.path.basename(filename))[0] or filename
     if zh:
         title = zh_convert(title, zh, zh_dict)
+    images = images or {}
+    cover = next((n for n in images if pictures.is_cover(n)), None)
+    if cover:
+        # the cover has its own page: not a second time in the text
+        text = pictures.MARKER_RE.sub(lambda m: "" if m.group(2) == cover else m.group(0), text)
     book = split_book(text, convert_quotes(title))
-    return build_epub(book, language)
+    return build_epub(book, language, images=images, cover=cover)
 
 
-def build_epub(book, language="zh-TW"):
+def _para(p, images):
+    """XHTML for one paragraph; a paragraph of pictures alone is a figure."""
+    if pictures.only_pictures(p):
+        body = pictures.render_line(p, images, lambda s: "", inline=False)
+        return f'  <div class="figure">{body}</div>' if body else ""
+    return f"  <p>{pictures.render_line(p, images, _inline, inline=True)}</p>"
+
+
+def build_epub(book, language="zh-TW", images=None, cover=None):
     """Write a Book as EPUB 3 bytes."""
+    images = images or {}
+    used = set()
+
+    def para(p):
+        used.update(pictures.used_names(p, images))
+        return _para(p, images)
+
     esc = _xml_escape
     book_uuid = str(uuid.uuid4())
     modified = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -459,6 +491,10 @@ def build_epub(book, language="zh-TW"):
     files = []        # (zip path under OEBPS/, manifest id, content)
     spine = []        # manifest ids in reading order
     toc = []          # [(label, href, [(label, href), ...])]
+
+    if cover:
+        files.append(("text/cover.xhtml", "cover", _page(book.title, pictures.cover_body(cover), language)))
+        spine.append("cover")
 
     # Title page
     body = ['<section class="titlepage">', f'  <h1>{_inline(book.title)}</h1>']
@@ -469,10 +505,12 @@ def build_epub(book, language="zh-TW"):
     spine.append("titlepage")
 
     if book.front:
-        paras = "\n".join(f"  <p>{_inline(p)}</p>" for p in book.front)
+        paras = "\n".join(filter(None, (para(p) for p in book.front)))
         files.append(("text/front.xhtml", "front", _page(FRONT_TITLE, f"<section>\n{paras}\n</section>", language)))
         spine.append("front")
-        toc.append((FRONT_TITLE, "text/front.xhtml", []))
+        if not all(pictures.only_pictures(p) for p in book.front):
+            # pictures alone (a title page drawn as a picture) are no 前言
+            toc.append((FRONT_TITLE, "text/front.xhtml", []))
 
     n = 0
     for vi, vol in enumerate(book.volumes, 1):
@@ -488,7 +526,7 @@ def build_epub(book, language="zh-TW"):
             cid = f"c{n:05d}"
             href = f"text/{cid}.xhtml"
             parts = ['<section class="chapter">', f'  <h2 class="chapter">{_inline(ch.title)}</h2>']
-            parts += [f"  <p>{_inline(p)}</p>" for p in ch.paras]
+            parts += filter(None, (para(p) for p in ch.paras))
             parts.append('</section>')
             files.append((href, cid, _page(ch.title, "\n".join(parts), language)))
             spine.append(cid)
@@ -549,6 +587,13 @@ def build_epub(book, language="zh-TW"):
         '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
         '    <item id="css" href="styles.css" media-type="text/css"/>',
     ] + [f'    <item id="{mid}" href="{path}" media-type="application/xhtml+xml"/>' for path, mid, _ in files]
+    kept = [n for n in images if n == cover or n in used]
+    manifest += [
+        f'    <item id="img-{name.split(".")[0]}" href="images/{name}" '
+        f'media-type="{pictures.MEDIA_TYPES[name[name.rindex("."):]]}"'
+        f'{pictures.COVER_PROPERTY if name == cover else ""}/>'
+        for name in kept]
+    cover_meta = '    <meta name="cover" content="img-cover"/>\n' if cover else ""
     content_opf = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="pub-id" version="3.0">\n'
@@ -559,6 +604,7 @@ def build_epub(book, language="zh-TW"):
         f'{creator}'
         f'    <meta property="dcterms:modified">{modified}</meta>\n'
         '    <meta name="primary-writing-mode" content="vertical-rl"/>\n'
+        f'{cover_meta}'
         '  </metadata>\n'
         '  <manifest>\n' + "\n".join(manifest) + '\n  </manifest>\n'
         '  <spine toc="ncx" page-progression-direction="rtl">\n'
@@ -582,7 +628,10 @@ def build_epub(book, language="zh-TW"):
         zf.writestr("OEBPS/content.opf", content_opf)
         zf.writestr("OEBPS/toc.ncx", toc_ncx)
         zf.writestr("OEBPS/nav.xhtml", nav_xhtml)
-        zf.writestr("OEBPS/styles.css", STYLES_CSS)
+        zf.writestr("OEBPS/styles.css", STYLES_CSS + (pictures.CSS + _PICTURE_CSS if kept else ""))
         for path, _, content in files:
             zf.writestr(f"OEBPS/{path}", content)
+        for name in kept:
+            # pictures are compressed already
+            zf.writestr(f"OEBPS/images/{name}", images[name], compress_type=zipfile.ZIP_STORED)
     return buf.getvalue()

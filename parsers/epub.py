@@ -26,6 +26,8 @@ from lxml import etree
 from lxml import html as lxml_html
 
 from classifiers.noise import clean_text
+from output import images as images_mod
+from output.images import MARKER_RE, strip_markers
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +40,16 @@ _BLOCK_TAGS = ("p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6",
                "li", "blockquote", "pre", "td", "th", "dd", "dt", "figcaption")
 
 
-def parse(filepath: str) -> str:
+def parse(filepath: str, images=None) -> str:
     """Extract chapter text from an .epub in spine reading order.
 
     Returns the cleaned Markdown string, or "" on any failure (oversize, DRM,
     corrupt/missing container or OPF, pipeline error). No parse-level exception
     propagates to the caller.
+
+    With `images` (a dict) the pictures are kept: a marker goes where each one
+    was (see output.images) and the dict is filled with {name: bytes}, the
+    cover first under the name cover.<ext>. Without it pictures are dropped.
     """
     name = os.path.basename(filepath)
     try:
@@ -79,10 +85,20 @@ def parse(filepath: str) -> str:
             spine = _read_spine(opf)                   # [(idref, linear_bool)]
             nav_ids = _nav_ids(opf)                    # EPUB3 nav/TOC docs to skip
 
-            sections = _read_chapters(
-                zf, names, spine, manifest, nav_ids, opf_dir, name
+            collector = None
+            if images is not None:
+                cover = _cover_entry(opf, opf_dir)
+                collector = _ImageCollector(zf, names, images, cover, name)
+
+            lead, sections = _read_chapters(
+                zf, names, spine, manifest, nav_ids, opf_dir, name, collector
             )
-            if not sections:
+            if collector is not None and collector.cover and not collector.cover_used:
+                # a cover listed in the OPF but shown on no page goes first
+                mark = collector.marker(collector.cover)
+                if mark:
+                    lead.insert(0, mark)
+            if not sections and not lead:
                 logger.warning(f"No chapter text extracted from {name}")
                 return ""
 
@@ -92,7 +108,7 @@ def parse(filepath: str) -> str:
             if creator:
                 head.append(f"作者：{creator}")
             head_str = ("\n".join(head) + "\n\n") if head else ""
-            return head_str + "\n\n".join(sections)
+            return head_str + "\n\n".join(lead + sections)
 
     except zipfile.BadZipFile as e:
         logger.warning(f"Not a valid EPUB ZIP archive {name}: {e}")
@@ -184,8 +200,14 @@ def _nav_ids(opf):
 
 # ── chapter extraction ──────────────────────────────────────────────────────────
 
-def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name):
-    """Walk linear spine items in order, returning `## heading\\n\\ntext` sections."""
+def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name, collector=None):
+    """Walk linear spine items in order.
+
+    Returns (lead, sections): `## heading\\n\\ntext` sections, and the pictures
+    of untitled picture-only pages (a cover, an illustration plate) found
+    before the first section; later ones join the section before them.
+    """
+    lead = []
     sections = []
     chapter_no = 0
     for idref, linear in spine:
@@ -202,16 +224,28 @@ def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name):
             logger.debug(f"{name}: resolved entry '{entry}' missing; skipping")
             continue
 
+        image_marker = None
+        if collector is not None:
+            base = posixpath.dirname(entry)
+
+            def image_marker(src, alt, _base=base):
+                return collector.marker(_resolve_href(_base, src), alt)
         try:
-            heading, body = _xhtml_to_text(zf.read(entry))
+            heading, body = _xhtml_to_text(zf.read(entry), image_marker)
         except Exception as e:
             logger.debug(f"{name}: failed to read chapter {entry}: {e}")
             continue
         body = clean_text(body)
         if not body.strip():
             continue
+        if not heading and images_mod.only_pictures(body):
+            if sections:
+                sections[-1] += f"\n\n{body}"
+            else:
+                lead.append(body)
+            continue
         sections.append(f"## {heading or f'章節 {chapter_no}'}\n\n{body}")
-    return sections
+    return lead, sections
 
 
 def _resolve_href(opf_dir, href):
@@ -221,29 +255,40 @@ def _resolve_href(opf_dir, href):
     return posixpath.normpath(joined)
 
 
-def _xhtml_to_text(xhtml_bytes):
+def _xhtml_to_text(xhtml_bytes, image_marker=None):
     """Return (heading, body_text) from an XHTML chapter via lxml.html.
 
     EPUB content documents are UTF-8 (per spec); force the parser to UTF-8 so
     libxml2's HTML default of latin-1 doesn't mojibake CJK text.
+
+    `image_marker(src, alt)` gives the text that stands for a picture (an
+    <img>, or an SVG <image> such as a cover page uses); without it pictures
+    are dropped. A page that holds only pictures and has no heading element
+    gets an empty heading, so the caller can keep its pictures without
+    inventing a chapter for them.
     """
     parser = lxml_html.HTMLParser(encoding="utf-8")
     doc = lxml_html.fromstring(xhtml_bytes, parser=parser)
     for bad in doc.xpath("//*[local-name()='script' or local-name()='style']"):
         bad.getparent().remove(bad)
+    if image_marker is not None:  # without it the text is read exactly as before
+        _replace_pictures(doc, image_marker)
 
     # heading: first non-empty h1/h2 element (tracked so we don't repeat it in
     # the body), else <title>
     heading = ""
     heading_el = None
+    heading_pictures = []
     # any heading level (h1-h6): some books title chapters with h3 etc. and put
     # the (repeated) book name in <title>, so prefer a real heading element over
     # the <title> fallback to avoid every chapter sharing the book-name heading
     for tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
         for el in doc.xpath(f"//*[local-name()='{tag}']"):
-            t = " ".join(el.text_content().replace(OBJECT_REPLACEMENT, " ").split())
+            raw = el.text_content().replace(OBJECT_REPLACEMENT, " ")
+            t = " ".join(strip_markers(raw).split())
             if t:
                 heading, heading_el = t, el
+                heading_pictures = [m.group(0) for m in MARKER_RE.finditer(raw)]
                 break
         if heading_el is not None:
             break
@@ -256,6 +301,8 @@ def _xhtml_to_text(xhtml_bytes):
     # element already used as the heading
     cond = " or ".join(f"local-name()='{t}'" for t in _BLOCK_TAGS)
     parts = []
+    if heading_pictures:          # a picture inside the heading leads the body
+        parts.append(" ".join(heading_pictures))
     # leaf blocks only — a block with no block-level descendant. This avoids
     # double-counting nested blocks (blockquote>p, div>p, li>p) whose parent and
     # child carry the same text_content, and lets div/section-wrapped prose be
@@ -285,4 +332,111 @@ def _xhtml_to_text(xhtml_bytes):
         whole = " ".join(src.text_content().replace(OBJECT_REPLACEMENT, " ").split())
         if whole and whole != heading:
             parts.append(whole)
-    return heading, "\n\n".join(parts)
+    body = "\n\n".join(parts)
+    if heading_el is None and images_mod.only_pictures(body):
+        heading = ""              # the <title> of a picture page names no chapter
+    return heading, body
+
+
+# ── pictures ─────────────────────────────────────────────────────────────────────
+
+_XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+
+
+def _replace_pictures(doc, image_marker):
+    """Put the marker of each picture in the text where the picture was.
+
+    An <img> is replaced by its marker. An SVG <image> (the usual cover page)
+    is replaced together with the <svg> around it, whose other content is
+    drawing, not text. A picture that cannot be kept leaves no text.
+    """
+    targets = {}                      # element to replace -> [marker, ...]
+    order = []
+    for el in doc.xpath("//*[local-name()='img' or local-name()='image']"):
+        if el.tag.rsplit("}", 1)[-1].lower() == "img":
+            src, target = el.get("src"), el
+        else:
+            src = el.get(_XLINK_HREF) or el.get("xlink:href") or el.get("href")
+            svgs = el.xpath("ancestor::*[local-name()='svg']")
+            target = svgs[0] if svgs else el
+        mark = ""
+        if src and not src.startswith("data:"):
+            mark = image_marker(src, el.get("alt") or "")
+        if target not in targets:
+            targets[target] = []
+            order.append(target)
+        if mark:
+            targets[target].append(mark)
+    for target in order:
+        if any(t is not target and target in t.iterancestors() for t in order):
+            continue                  # inside another replaced element
+        _replace_with_text(target, "".join(targets[target]))
+
+
+def _replace_with_text(el, text):
+    parent = el.getparent()
+    if parent is None:
+        return
+    add = text + (el.tail or "")
+    prev = el.getprevious()
+    if prev is not None:
+        prev.tail = (prev.tail or "") + add
+    else:
+        parent.text = (parent.text or "") + add
+    parent.remove(el)
+
+
+def _cover_entry(opf, opf_dir):
+    """ZIP path of the cover picture the OPF names (EPUB 3 or EPUB 2), or None."""
+    items = opf.xpath("//*[local-name()='manifest']/*[local-name()='item']")
+    for item in items:
+        if "cover-image" in (item.get("properties") or "").split() and item.get("href"):
+            return _resolve_href(opf_dir, item.get("href"))
+    ids = opf.xpath("//*[local-name()='metadata']/*[local-name()='meta']"
+                    "[@name='cover']/@content")
+    if ids:
+        for item in items:
+            if item.get("id") == ids[0] and item.get("href"):
+                return _resolve_href(opf_dir, item.get("href"))
+    return None
+
+
+class _ImageCollector:
+    """Reads each picture once and names it; the names go into the text."""
+
+    def __init__(self, zf, names, out, cover, book):
+        self.zf, self.names, self.out = zf, names, out
+        self.cover = cover            # ZIP path of the cover, or None
+        self.cover_used = False
+        self.book = book
+        self.by_entry = {}            # ZIP path -> name, "" when not kept
+        self.count = 0
+
+    def marker(self, entry, alt=""):
+        if entry == self.cover:
+            self.cover_used = True
+        name = self.by_entry.get(entry)
+        if name is None:
+            name = self.by_entry[entry] = self._read(entry)
+        return images_mod.marker(name, alt) if name else ""
+
+    def _read(self, entry):
+        if entry not in self.names:
+            logger.debug(f"{self.book}: picture '{entry}' not in the archive")
+            return ""
+        try:
+            data = self.zf.read(entry)
+        except Exception as e:
+            logger.debug(f"{self.book}: picture '{entry}' unreadable: {e}")
+            return ""
+        ext = images_mod.sniff_ext(data)
+        if ext is None:
+            logger.debug(f"{self.book}: '{entry}' is not a JPEG/PNG/GIF/WebP picture; dropped")
+            return ""
+        if entry == self.cover:
+            name = f"cover{ext}"
+        else:
+            self.count += 1
+            name = f"img{self.count:04d}{ext}"
+        self.out[name] = data
+        return name

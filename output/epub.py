@@ -14,6 +14,8 @@ import zipfile
 import io
 import logging
 
+from output import images as pictures
+
 logger = logging.getLogger(__name__)
 
 # Characters forbidden in XML 1.0 element content: C0 controls (except \t\n\r),
@@ -28,14 +30,25 @@ def _xml_escape(value):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def fallback_markdown_to_xhtml(text):
+def fallback_markdown_to_xhtml(text, images=None):
     """
     A lightweight, regex-based Markdown to XHTML converter.
     Guarantees valid XML output and zero external dependencies.
+
+    Picture markers (output.images) become <img> when their name is in
+    `images` and are dropped otherwise; a line of pictures alone is a figure.
     """
     xml_escape = _xml_escape
 
-    def inline_format(s):
+    def picture(m, inline):
+        name = m.group(2)
+        if not images or name not in images:
+            return ""
+        return pictures.img_tag(name, m.group(1), inline)
+
+    def inline_format(s, inline=True):
+        # Pictures first: their tags carry no * _ or ` for the rules below
+        s = pictures.MARKER_RE.sub(lambda m: picture(m, inline), s)
         # Escaping code snippets separately first to avoid formatting conflicts
         # Inline code `code`
         s = re.sub(r"`([^`]+)`", lambda m: f"<code>{xml_escape(m.group(1))}</code>", s)
@@ -175,6 +188,14 @@ def fallback_markdown_to_xhtml(text):
             flush_list()
             continue
 
+        # A line of pictures alone
+        if pictures.only_pictures(stripped):
+            flush_list()
+            content = inline_format(xml_escape(stripped), inline=False)
+            if content.strip():
+                blocks.append(f'<div class="figure">{content}</div>')
+            continue
+
         # Regular paragraphs
         flush_list()
         content = inline_format(xml_escape(line))
@@ -186,9 +207,9 @@ def fallback_markdown_to_xhtml(text):
     return "\n".join(blocks)
 
 
-def markdown_to_xhtml(text):
+def markdown_to_xhtml(text, images=None):
     """Convert markdown text to valid XHTML string (single built-in renderer)."""
-    return fallback_markdown_to_xhtml(text)
+    return fallback_markdown_to_xhtml(text, images)
 
 
 # ── splitting into files ────────────────────────────────────────────────────────
@@ -382,7 +403,7 @@ def _cut_by_size(lines):
 
 
 def create_epub_archive(title, content_html="", summary="", tags=None, source_path="", language="zh-TW",
-                        content_md=None):
+                        content_md=None, images=None):
     """
     Generate the EPUB binary data as a zip archive in memory.
 
@@ -390,7 +411,25 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
     heading (see _split_sections) and the contents list those headings;
     `content_html` is then ignored. Without it, `content_html` goes into the
     first file as is.
+
+    `images` ({name: bytes}, from the EPUB parser) holds the pictures the
+    Markdown's markers name. Those it uses go into the book; a cover gets a
+    page of its own at the front and is marked as the book's cover.
     """
+    images = images or {}
+    cover = next((n for n in images if pictures.is_cover(n)), None)
+    if content_md is not None and images:
+        if cover:
+            # the cover has its own page: not a second time in the text
+            content_md = pictures.MARKER_RE.sub(
+                lambda m: "" if m.group(2) == cover else m.group(0), content_md)
+        used = pictures.used_names(content_md, images)
+    else:
+        used = []
+    if cover:
+        used.insert(0, cover)
+    kept = {n: images[n] for n in used}
+
     epub_buf = io.BytesIO()
     
     with zipfile.ZipFile(epub_buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -444,7 +483,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
         if content_md is not None:
             preamble, sections = _split_sections(content_md)
             pre_chunks = _cut_by_size(preamble) or [[]]
-            first_html = markdown_to_xhtml("\n".join(pre_chunks[0]))
+            first_html = markdown_to_xhtml("\n".join(pre_chunks[0]), kept)
             pieces = [(None, 0, chunk) for chunk in pre_chunks[1:]]
             for sec in sections:
                 pieces += [(sec if k == 0 else None, sec.level, chunk)
@@ -453,7 +492,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             for n, (sec, level, chunk) in enumerate(pieces, 1):
                 href = f"text/s{n:05d}.xhtml"
                 parts.append((f"s{n:05d}", href, sec.title if sec else title,
-                              markdown_to_xhtml("\n".join(chunk))))
+                              markdown_to_xhtml("\n".join(chunk), kept)))
                 if sec is None:
                     continue
                 entry = [sec.title, href, []]
@@ -473,6 +512,17 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             f'    <item id="{mid}" href="{href}" media-type="application/xhtml+xml"/>\n'
             for mid, href, _, _ in parts)
         spine = "".join(f'    <itemref idref="{mid}"/>\n' for mid, _, _, _ in parts)
+        manifest += "".join(
+            f'    <item id="img-{name.split(".")[0]}" href="images/{name}" '
+            f'media-type="{pictures.MEDIA_TYPES[name[name.rindex("."):]]}"'
+            f'{pictures.COVER_PROPERTY if name == cover else ""}/>\n'
+            for name in kept)
+        cover_meta = cover_item = cover_ref = ""
+        if cover:
+            cover_meta = '    <meta name="cover" content="img-cover"/>\n'
+            cover_item = '    <item id="cover" href="text/cover.xhtml" media-type="application/xhtml+xml"/>\n'
+            cover_ref = '    <itemref idref="cover"/>\n'
+
         content_opf = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="pub-id" version="3.0">\n'
@@ -482,15 +532,18 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             f'    <dc:language>{lang}</dc:language>\n'
             '    <dc:creator id="creator">doc-cleaner</dc:creator>\n'
             f'    <meta property="dcterms:modified">{modified_time}</meta>\n'
+            f'{cover_meta}'
             '  </metadata>\n'
             '  <manifest>\n'
             '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>\n'
             '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>\n'
+            f'{cover_item}'
             '    <item id="content" href="text/content.xhtml" media-type="application/xhtml+xml"/>\n'
             f'{manifest}'
             '    <item id="css" href="styles.css" media-type="text/css"/>\n'
             '  </manifest>\n'
             '  <spine toc="ncx">\n'
+            f'{cover_ref}'
             '    <itemref idref="content"/>\n'
             f'{spine}'
             '  </spine>\n'
@@ -681,6 +734,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             '  color: #666666;\n'
             '  margin-bottom: 0.5em;\n'
             '}\n'
+            + pictures.CSS
         )
         zf.writestr("OEBPS/styles.css", styles_css)
         
@@ -705,11 +759,16 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
         zf.writestr("OEBPS/text/content.xhtml", page(title, "\n".join(body_parts)))
         for _, href, page_title, body_html in parts:
             zf.writestr(f"OEBPS/{href}", page(page_title, body_html))
+        if cover:
+            zf.writestr("OEBPS/text/cover.xhtml", page(title, pictures.cover_body(cover)))
+        for name, data in kept.items():
+            # pictures are compressed already
+            zf.writestr(f"OEBPS/images/{name}", data, compress_type=zipfile.ZIP_STORED)
 
     return epub_buf.getvalue()
 
 
-def render_ai_epub(data, filename, source_path=None, language="zh-TW"):
+def render_ai_epub(data, filename, source_path=None, language="zh-TW", images=None):
     """Render structured AI JSON response to EPUB byte content."""
     title = data.get("title") or filename
     summary = data.get("summary") or ""
@@ -722,11 +781,12 @@ def render_ai_epub(data, filename, source_path=None, language="zh-TW"):
         summary=summary,
         tags=tags,
         source_path=source_path or filename,
-        language=language
+        language=language,
+        images=images,
     )
 
 
-def render_raw_epub(text, filename, source_path=None, language="zh-TW"):
+def render_raw_epub(text, filename, source_path=None, language="zh-TW", images=None):
     """Render raw extracted text to EPUB byte content."""
     return create_epub_archive(
         title=filename,
@@ -734,5 +794,6 @@ def render_raw_epub(text, filename, source_path=None, language="zh-TW"):
         summary="Raw extraction",
         tags=[],
         source_path=source_path or filename,
-        language=language
+        language=language,
+        images=images,
     )

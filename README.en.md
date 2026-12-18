@@ -61,7 +61,7 @@ Your choices are remembered for next time.
 | Excel (XLSX / XLS), CSV | One section per sheet |
 | PowerPoint (PPTX / PPT) | One section per slide, with speaker notes |
 | Apple Keynote / Numbers / Pages | Recent Pages files must be exported to PDF from Pages first |
-| EPUB | One section per chapter, with title and author |
+| EPUB | One section per chapter, with title and author; cover and illustrations kept (Markdown gets a `<name>_images/` folder) |
 | TXT / Markdown | Encoding detected automatically |
 | DXF | Text annotations and dimensions from AutoCAD drawings |
 | JSONL | Claude Code session transcripts |
@@ -120,6 +120,7 @@ python cleaner.py [options]
   --zh MODE         Chinese conversion for any format (needs opencc): s2t Simplified to Traditional (glyphs only)
                     | s2twp also Taiwan wording (软件 → 軟體) | t2s Traditional to Simplified
   --zh-dict FILE    With --zh: correction dictionary, one "source<Tab>target" pair per line (or comma); # starts a comment
+  --no-images       Drop the cover and illustrations of an EPUB (kept by default)
   --dry-run         Preview without writing
   --verbose         Debug logging
   --version         Version info

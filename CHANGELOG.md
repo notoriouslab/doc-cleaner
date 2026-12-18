@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **EPUB pictures are kept**: converting an EPUB keeps its cover and illustrations. Markdown output gets a `<name>_images/` folder beside the `.md` with links to it; EPUB and vertical EPUB output carry the pictures inside the book, with the cover as the first page and the book's cover. Small icons inside a line of text stay in the line at text size. `--no-images` (or `"keep_images": false` under `output` in the config) drops them as before
+
 ## v1.8.0
 
 ### New Features

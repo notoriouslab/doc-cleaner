@@ -286,13 +286,16 @@ def create_ai_backend(ai_mode, config):
     sys.exit(EXIT_NO_INPUT)
 
 
-def parse_file(filepath, config):
+def parse_file(filepath, config, pictures=None):
     """
     Parse a document file and return extracted text + optional images.
 
     Returns: (text, images)
         - text: extracted text string (may be empty for scanned PDFs)
         - images: list of PIL.Image objects (for PDF vision mode), or None
+
+    `pictures`, a dict, keeps the pictures of an EPUB: markers go into the
+    text and the dict is filled with {name: bytes} (see output.images).
     """
     ext = os.path.splitext(filepath)[1].lower()
     pdf_config = config.get("pdf", {})
@@ -424,7 +427,7 @@ def parse_file(filepath, config):
 
     elif ext == ".epub":
         from parsers.epub import parse
-        text = parse(filepath)
+        text = parse(filepath) if pictures is None else parse(filepath, images=pictures)
 
     else:
         logger.warning(f"Unsupported file type: {ext}")
@@ -471,7 +474,17 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         return "dry_run", os.path.join(output_dir, f"{stem}.epub" if output_format in ("epub", "vertical") else f"{stem}.md")
 
     try:
-        text, images = parse_file(filepath, config)
+        # Pictures of an EPUB are kept unless output.keep_images says no
+        # (only true / 1 / yes / on, or the key left out, keep them).
+        pictures = None
+        keep = config.get("output", {}).get("keep_images", True)
+        if (os.path.splitext(filepath)[1].lower() == ".epub"
+                and (keep is True or str(keep).strip().lower() in ("1", "true", "yes", "on"))):
+            pictures = {}
+        if pictures is None:
+            text, images = parse_file(filepath, config)
+        else:
+            text, images = parse_file(filepath, config, pictures)
 
         if not text and not images:
             logger.warning(f"  No content extracted from {filename}")
@@ -508,6 +521,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 # Only a CJK tag is kept; unset or non-CJK is guessed from the
                 # text, as a non-CJK tag makes readers set the book horizontally.
                 language=out_cfg.get("epub_language"),
+                images=pictures,
             )
             epub_path = os.path.join(output_dir, f"{stem}.epub")
             try:
@@ -649,11 +663,13 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
             epub_lang = out_cfg.get("epub_language") or ("zh-CN" if zh_mode == "t2s" else "zh-TW")
             if data is not None:
                 content_epub = render_ai_epub(
-                    data, filename, source_path=filename, language=epub_lang
+                    data, filename, source_path=filename, language=epub_lang,
+                    images=pictures,
                 )
             else:
                 content_epub = render_raw_epub(
-                    text, filename, source_path=filename, language=epub_lang
+                    text, filename, source_path=filename, language=epub_lang,
+                    images=pictures,
                 )
 
         # Define safe write helper
@@ -676,6 +692,29 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 except OSError:
                     pass
                 raise
+
+        # Pictures for the Markdown: a folder beside it, written first so the
+        # .md never points at a missing file
+        if content_md is not None and pictures is not None:
+            from output import images as pics
+            used = pics.used_names(content_md, pictures)
+            folder = f"{stem}_images"
+            k = 1
+            while used and os.path.exists(os.path.join(output_dir, folder)):
+                folder = f"{stem}_images_{k}"
+                k += 1
+            content_md = pics.to_markdown(content_md, pictures, folder)
+            if used:
+                try:
+                    folder_path = os.path.join(output_dir, folder)
+                    os.makedirs(folder_path, exist_ok=True)
+                    for name in used:
+                        with open(os.path.join(folder_path, name), "wb") as f:
+                            f.write(pictures[name])
+                    logger.info(f"  → {folder_path}{os.sep} ({len(used)} picture(s))")
+                except OSError as e:
+                    logger.error(f"  Write failed for {folder}: {e}")
+                    return "write_error", None
 
         # Write Markdown file
         md_path = os.path.join(output_dir, f"{stem}.md")
@@ -830,6 +869,8 @@ def main():
                              "s2twp = also Taiwan wording, t2s = Traditional to Simplified")
     parser.add_argument("--zh-dict", default=None, metavar="FILE",
                         help="with --zh: correction dictionary, one 'source<TAB>target' pair per line")
+    parser.add_argument("--no-images", action="store_true",
+                        help="drop the cover and pictures of an EPUB (kept by default)")
     parser.add_argument("--dry-run", action="store_true", help="preview without writing files")
     parser.add_argument("--verbose", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version", version=f"doc-cleaner {__version__}")
@@ -896,6 +937,9 @@ def main():
                 logger.error(f"--zh-dict: {e}")
                 sys.exit(EXIT_NO_INPUT)
             config.setdefault("output", {})["zh_dict"] = os.path.abspath(args.zh_dict)
+
+    if args.no_images:
+        config.setdefault("output", {})["keep_images"] = False
 
     # Collect files
     files = collect_files(args.input)

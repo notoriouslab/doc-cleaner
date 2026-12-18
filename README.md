@@ -61,7 +61,7 @@
 | Excel（XLSX／XLS）、CSV | 每個工作表分節 |
 | PowerPoint（PPTX／PPT） | 每張投影片分節，含備忘錄 |
 | Apple Keynote／Numbers／Pages | Pages 新版檔案需先在 Pages 匯出 PDF |
-| EPUB | 依章節分節，含書名與作者 |
+| EPUB | 依章節分節，含書名與作者；封面與插圖一併保留（Markdown 另存 `<檔名>_images/` 資料夾） |
 | TXT／Markdown | 自動辨識編碼 |
 | DXF | AutoCAD 工程圖的文字標註與尺寸 |
 | JSONL | Claude Code 對話記錄 |
@@ -119,6 +119,7 @@ python cleaner.py [選項]
   --zh MODE         中文轉換（需 opencc），所有格式皆可用：s2t 簡體轉繁體（只換字形）
                     | s2twp 簡體轉繁體並改用台灣用語（软件→軟體）| t2s 繁體轉簡體
   --zh-dict FILE    搭配 --zh：自訂校正詞典，每行「原詞<Tab>正確寫法」（或逗號分隔），# 開頭為註解
+  --no-images       EPUB 不保留封面與插圖（預設保留）
   --dry-run         預覽不寫入
   --verbose         除錯日誌
   --version         版本資訊
