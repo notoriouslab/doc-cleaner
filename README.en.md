@@ -22,9 +22,9 @@
 
 <sub>The macOS build is notarized by Apple and opens with a double-click.</sub>
 
-<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner main window: the file list on the left; format, Chinese conversion, output location and EPUB picture settings on the right">
+<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner main window: the file list on the left, settings on the right">
 
-<sub>Files on the left, settings on the right, then Convert. Screenshot uses synthetic demo documents</sub>
+<sub>Screenshot uses synthetic demo documents</sub>
 
 </div>
 
@@ -32,26 +32,22 @@
 
 ## What it does
 
-- 📄 **Documents to Markdown**: Word, Excel, PowerPoint, PDF, Apple Keynote/Numbers, EPUB and more, as plain text you can read, search or hand to an AI
-- 📊 **Tables preserved**: tables in Word, Excel and PDF become Markdown tables with every number intact, statements and reports included
-- 📖 **Novel e-books**: a txt/epub novel becomes a vertical or horizontal EPUB, with volumes and chapters detected and a contents page; books of a thousand chapters open fine. The vertical edition uses corner-bracket quotes and short runs of Latin letters and digits upright, suited to e-paper readers
-- 🀄 **Simplified/Traditional Chinese**: any output can go Simplified → Traditional (optionally with Taiwan wording) or Traditional → Simplified; a document already in the target script is left alone
-- 🈶 **No garbled Chinese**: Big5, GBK, UTF-16 and other encodings are detected automatically
-- 🔒 **Private**: plain extraction by default, with no API key and no network; when you want AI cleanup, a local Ollama model works too
+- 📄 **Documents to Markdown**: 16 formats, as plain text you can search or hand to an AI
+- 📊 **Tables preserved**: tables in Word, Excel and PDF become Markdown tables
+- 📖 **E-books**: txt/epub to vertical or horizontal EPUB, with chapters, a contents page, the cover and illustrations
+- 🀄 **Simplified/Traditional Chinese**: Simplified → Traditional (optionally Taiwan wording), Traditional → Simplified
+- 🈶 **No garbled Chinese**: Big5, GBK and UTF-16 detected automatically
+- 🔒 **Offline**: everything runs on your computer, no API key needed
 
-<img src="docs/screenshots/epub-books.png" height="320" alt="A converted EPUB in Apple Books, with the source book's cover as its cover"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="A page of a vertical EPUB in Apple Books: text set top to bottom, right to left, with an illustration kept and short runs of Latin letters and digits upright">
+<img src="docs/screenshots/epub-books.png" height="300" alt="A converted EPUB in Apple Books"> <img src="docs/screenshots/epub-vertical.png" height="300" alt="A page of a vertical EPUB in Apple Books"> <img src="docs/screenshots/x4-figure.png" width="180" alt="The same book on an Xteink X4 e-paper reader">
 
-<sub>Converted EPUBs in Apple Books: the source book's cover becomes the cover (left); the vertical edition keeps the illustrations and sets short runs of Latin letters and digits upright (right). The book is the author's own report</sub>
-
-<img src="docs/screenshots/x4-cover.png" width="240" alt="The same vertical EPUB's cover on an Xteink X4 e-paper reader"> <img src="docs/screenshots/x4-figure.png" width="240" alt="An illustration page of the same vertical EPUB on an Xteink X4">
-
-<sub>The same book on an Xteink X4 e-paper reader (480 x 800), captured on the device: the cover and an illustration page</sub>
+<sub>A converted vertical e-book in Apple Books and on an Xteink X4 e-paper reader</sub>
 
 ## How to use
 
-1. Open the app and drop files or a whole folder onto the list on the left (or click Choose Files)
-2. On the right, pick the format (Markdown, EPUB, both, or vertical novel), Chinese conversion and where the output goes (next to the source, the Desktop, or a folder of your choice). EPUB covers and illustrations are kept unless you switch them off
-3. Click Convert: each file's result shows in the list, and finished ones can be previewed right in the app
+1. Drop files or a whole folder on the left
+2. On the right, pick the format and Chinese conversion
+3. Click Convert, then preview the result in the app
 
 Your choices are remembered for next time.
 
@@ -64,7 +60,7 @@ Your choices are remembered for next time.
 | Excel (XLSX / XLS), CSV | One section per sheet |
 | PowerPoint (PPTX / PPT) | One section per slide, with speaker notes |
 | Apple Keynote / Numbers / Pages | Recent Pages files must be exported to PDF from Pages first |
-| EPUB | One section per chapter, with title and author; cover and illustrations kept (Markdown gets a `<name>_images/` folder) |
+| EPUB | One section per chapter, cover and illustrations kept |
 | TXT / Markdown | Encoding detected automatically |
 | DXF | Text annotations and dimensions from AutoCAD drawings |
 | JSONL | Claude Code session transcripts |

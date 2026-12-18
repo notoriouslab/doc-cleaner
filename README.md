@@ -22,9 +22,9 @@
 
 <sub>macOS 版已通過 Apple 公證，下載後直接雙擊即可開啟。</sub>
 
-<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner 主畫面：左邊是檔案清單，右邊是輸出格式、中文轉換、輸出位置與 EPUB 圖片設定">
+<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner 主畫面：左邊是檔案清單，右邊是設定">
 
-<sub>左邊放檔案，右邊選設定，按「轉換」。截圖使用合成的示範文件</sub>
+<sub>截圖使用合成的示範文件</sub>
 
 </div>
 
@@ -32,26 +32,22 @@
 
 ## 能做什麼
 
-- 📄 **文件轉 Markdown**：Word、Excel、PowerPoint、PDF、Apple Keynote／Numbers、EPUB 等，轉成可以直接閱讀、搜尋、交給 AI 的純文字
-- 📊 **表格保留**：Word、Excel、PDF 裡的表格轉成 Markdown 表格，數字不跑掉；對帳單、報表也適用
-- 📖 **小說電子書**：txt／epub 小說轉成直排或橫排 EPUB，自動分卷分章、附目錄，上千章的長篇也能順利打開；直排版引號改「」、短英數字直立，適合電子紙閱讀器
-- 🀄 **簡繁轉換**：任何輸出都能簡轉繁（可選台灣用語）或繁轉簡；文件本來就是目標字體時自動跳過，不會誤改用語
-- 🈶 **中文不亂碼**：Big5、GBK、UTF-16 等編碼自動辨識
-- 🔒 **隱私**：預設純文字抽取，不需要 API key、不連網；需要 AI 整理時也可以用本機的 Ollama
+- 📄 **文件轉 Markdown**：16 種格式，轉成可搜尋、可交給 AI 的純文字
+- 📊 **表格保留**：Word、Excel、PDF 的表格轉成 Markdown 表格
+- 📖 **電子書**：txt／epub 轉成直排或橫排 EPUB，自動分章、附目錄，保留封面與插圖
+- 🀄 **簡繁轉換**：簡轉繁（可選台灣用語）、繁轉簡
+- 🈶 **中文不亂碼**：Big5、GBK、UTF-16 自動辨識
+- 🔒 **不連網**：全程在你的電腦上完成，不需要 API key
 
-<img src="docs/screenshots/epub-books.png" height="320" alt="轉出的 EPUB 放進 Apple 圖書，原書的封面成為書封"> <img src="docs/screenshots/epub-vertical.png" height="320" alt="直排 EPUB 在 Apple 圖書中的一頁：文字由右至左直排，內文插圖保留，短英數字直立">
+<img src="docs/screenshots/epub-books.png" height="300" alt="轉出的 EPUB 在 Apple 圖書"> <img src="docs/screenshots/epub-vertical.png" height="300" alt="直排 EPUB 在 Apple 圖書中的一頁"> <img src="docs/screenshots/x4-figure.png" width="180" alt="同一本書在 Xteink X4 電子紙閱讀器上">
 
-<sub>轉出的 EPUB 放進 Apple 圖書：原書封面就是書封（左）；直排版保留內文插圖，短英數字直立（右）。書為作者自己的報告</sub>
-
-<img src="docs/screenshots/x4-cover.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 電子紙閱讀器上的封面"> <img src="docs/screenshots/x4-figure.png" width="240" alt="同一本直排 EPUB 在 Xteink X4 上的內文插圖頁">
-
-<sub>同一本書在 Xteink X4 電子紙閱讀器（480×800）上的實機截圖：封面與內文插圖</sub>
+<sub>轉出的直排電子書，在 Apple 圖書與 Xteink X4 電子紙閱讀器上</sub>
 
 ## 怎麼用
 
-1. 開啟 App，把檔案或整個資料夾拖進左邊的清單（或按「選擇檔案」）
-2. 在右邊選輸出格式（Markdown、EPUB、兩者，或直排小說）、中文轉換、輸出位置（原檔旁邊、桌面，或自選資料夾）；EPUB 的封面與插圖預設保留，不要的話關掉開關
-3. 按「轉換」，每個檔案的結果直接顯示在清單上，完成的可以在 App 裡預覽
+1. 把檔案或整個資料夾拖進左邊
+2. 在右邊選輸出格式與中文轉換
+3. 按「轉換」，完成後可直接預覽
 
 設定會記住，下次開啟沿用。
 
@@ -64,7 +60,7 @@
 | Excel（XLSX／XLS）、CSV | 每個工作表分節 |
 | PowerPoint（PPTX／PPT） | 每張投影片分節，含備忘錄 |
 | Apple Keynote／Numbers／Pages | Pages 新版檔案需先在 Pages 匯出 PDF |
-| EPUB | 依章節分節，含書名與作者；封面與插圖一併保留（Markdown 另存 `<檔名>_images/` 資料夾） |
+| EPUB | 依章節分節，保留封面與插圖 |
 | TXT／Markdown | 自動辨識編碼 |
 | DXF | AutoCAD 工程圖的文字標註與尺寸 |
 | JSONL | Claude Code 對話記錄 |

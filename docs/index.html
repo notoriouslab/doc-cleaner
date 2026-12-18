@@ -163,15 +163,13 @@
 Doc Cleaner 把這些日常文件抽成純文字的 Markdown：中文編碼
 （Big5／CP950／UTF-16）自動偵測，表格轉成 Markdown 表格而不是黏成一團文字，
 PDF 則依內容自動決定用哪種方式處理。</p>
-<p>桌面版就是一個視窗：把檔案或整個資料夾拖進去，選輸出位置，按開始，
-轉完可以直接預覽。想要批次處理或接進自己的腳本與 AI agent，
-GitHub 上有同一套核心的命令列版本。</p>
+<p>桌面版就是一個視窗：拖進檔案，按「轉換」，轉完直接預覽。
+需要批次處理或接進腳本，GitHub 上有同一套核心的命令列版本。</p>
 
 <h2 id="install">安裝說明</h2>
 <h3>macOS</h3>
 <p>打開下載的 <code>.dmg</code>，把 App 拖進「應用程式」。程式已經過
-Apple Developer ID 簽章與公證，雙擊就能開，不需要右鍵開啟或調整安全性設定
-（v1.7.0 以前的版本未公證，首次開啟會出現安全性警告）。</p>
+Apple Developer ID 簽章與公證，雙擊就能開，不需要右鍵開啟或調整安全性設定。</p>
 <h3>Windows</h3>
 <p>執行下載的 <code>.msi</code> 安裝程式。若出現藍色的 SmartScreen 視窗，
 點「其他資訊」→「仍要執行」（Windows 安裝檔尚未購買憑證簽章，這是系統對
@@ -179,51 +177,36 @@ Apple Developer ID 簽章與公證，雙擊就能開，不需要右鍵開啟或�
 
 <h2>快速上手（三步）</h2>
 <ol class="steps">
-  <li><strong>安裝並打開</strong><br>
-    macOS 從「應用程式」打開 Doc Cleaner；Windows 從開始功能表打開。
-    介面有中文與英文，會依系統語言自動選擇，也可以手動切換。</li>
-  <li><strong>把文件拖進來</strong><br>
-    單一檔案、多個檔案，或整個資料夾都可以（資料夾會連子資料夾一起處理）。
-    不方便拖曳就用「選擇檔案」按鈕。</li>
-  <li><strong>拿走 Markdown</strong><br>
-    預設存在原始檔案旁邊，也可以改成桌面或任一指定資料夾，設定會記住。
-    輸出格式可選 Markdown、EPUB 電子書、兩者都要，或直排小說電子書；
-    需要時順便做簡繁轉換。轉完可以直接預覽。</li>
+  <li><strong>打開 App</strong><br>
+    介面有中文與英文，依系統語言自動選擇。</li>
+  <li><strong>把文件拖進左邊</strong><br>
+    單一檔案、多個檔案或整個資料夾都可以。</li>
+  <li><strong>在右邊選格式，按「轉換」</strong><br>
+    Markdown、EPUB 或直排小說，可順便簡繁轉換；轉完直接預覽。</li>
 </ol>
 
 <h2>畫面</h2>
-<p class="muted">桌面版就是這一個視窗。主畫面與轉檔截圖使用合成的示範文件，
-商店名稱與金額皆為虛構；電子書截圖是作者自己的報告。</p>
+<p class="muted">App 截圖使用合成的示範文件。</p>
 <figure>
   <img src="screenshots/app-main.png" style="width:100%;max-width:880px;margin:0 auto"
-       alt="Doc Cleaner 主畫面：左邊是四個檔案的清單，右邊是輸出格式、中文轉換、輸出位置與 EPUB 圖片設定" loading="lazy">
-  <figcaption>把檔案或整個資料夾拖到左邊，在右邊選輸出格式、中文轉換、輸出位置，
-  EPUB 的封面與插圖預設保留，按「轉換」</figcaption>
+       alt="Doc Cleaner 主畫面：左邊是檔案清單，右邊是設定" loading="lazy">
+  <figcaption>左邊放檔案，右邊選設定</figcaption>
 </figure>
 <figure>
   <img src="screenshots/app-done.png" style="width:100%;max-width:880px;margin:0 auto"
-       alt="轉檔完成畫面：四個檔案都顯示完成，各附預覽與在 Finder 顯示按鈕" loading="lazy">
-  <figcaption>PDF、Word、Excel、EPUB 四個檔案一次轉完，結果直接顯示在清單上，
-  每一筆都可以預覽，或在 Finder（Windows 是檔案總管）中打開</figcaption>
+       alt="轉檔完成畫面：每個檔案顯示完成，附預覽與在 Finder 顯示按鈕" loading="lazy">
+  <figcaption>結果直接顯示在清單上，每一筆都能預覽</figcaption>
 </figure>
 <figure>
   <div style="display:flex;gap:12px;align-items:flex-start;max-width:880px;margin:0 auto">
     <img src="screenshots/epub-books.png" style="flex:0.975;min-width:0;width:100%"
-         alt="轉出的 EPUB 放進 Apple 圖書，原書的封面成為書封" loading="lazy">
+         alt="轉出的 EPUB 在 Apple 圖書" loading="lazy">
     <img src="screenshots/epub-vertical.png" style="flex:1.221;min-width:0;width:100%"
-         alt="直排 EPUB 在 Apple 圖書中的一頁：文字由右至左直排，內文插圖保留，短英數字直立" loading="lazy">
+         alt="直排 EPUB 在 Apple 圖書中的一頁" loading="lazy">
+    <img src="screenshots/x4-figure.png" style="flex:0.6;min-width:0;width:100%"
+         alt="同一本書在 Xteink X4 電子紙閱讀器上" loading="lazy">
   </div>
-  <figcaption>轉出的 EPUB 放進 Apple 圖書：原書封面就是書封（左）；
-  直排版保留內文插圖，短英數字直立（右）</figcaption>
-</figure>
-<figure>
-  <div style="display:flex;gap:12px;justify-content:center">
-    <img src="screenshots/x4-cover.png" style="flex:1;min-width:0;width:100%;max-width:240px"
-         alt="同一本直排 EPUB 在 Xteink X4 電子紙閱讀器上的封面" loading="lazy">
-    <img src="screenshots/x4-figure.png" style="flex:1;min-width:0;width:100%;max-width:240px"
-         alt="同一本直排 EPUB 在 Xteink X4 上的內文插圖頁" loading="lazy">
-  </div>
-  <figcaption>同一本書在 Xteink X4 電子紙閱讀器（480×800）上的實機截圖：封面與內文插圖</figcaption>
+  <figcaption>轉出的直排電子書，在 Apple 圖書與 Xteink X4 電子紙閱讀器上</figcaption>
 </figure>
 
 <h2>支援格式</h2>
@@ -243,23 +226,12 @@ Apple Developer ID 簽章與公證，雙擊就能開，不需要右鍵開啟或�
 
 <h2>核心特色</h2>
 <ul class="features">
-  <li><strong>中文不變亂碼</strong>：Big5／CP950／UTF-16 自動偵測，
-    台灣的舊文件與金融對帳單常見編碼都實測過</li>
-  <li><strong>表格是一等公民</strong>：Word、Excel、PDF 的表格轉成
-    Markdown 表格，跨頁的表會接回一張，合併儲存格不會被複製到每一格</li>
-  <li><strong>格式一次到齊</strong>：16 種格式，包含較少工具支援的
-    Apple Keynote／Numbers 與 EPUB 電子書</li>
-  <li><strong>小說變電子書</strong>：txt／epub 小說自動分卷分章、附兩層目錄，
-    上千章的長篇也能順利打開；可排成直排，引號改「」、短英數字直立，
-    適合電子紙閱讀器</li>
-  <li><strong>簡繁一鍵轉換</strong>：簡轉繁（可選台灣用語）或繁轉簡，
-    所有輸出格式都能用；文件本來就是目標字體時會自動跳過，不會誤改用語</li>
-  <li><strong>拖進去就好</strong>：整個資料夾遞迴處理，輸出位置與偏好會記住，
-    轉完直接預覽結果</li>
-  <li><strong>檔案不離開電腦</strong>：桌面版做的是純文字提取，
-    不需要任何 API key，轉檔過程零網路請求</li>
-  <li><strong>也能當零件用</strong>：命令列版本可批次執行並輸出 JSON 摘要，
-    方便接進腳本或 AI agent</li>
+  <li><strong>中文不亂碼</strong>：Big5、CP950、UTF-16 自動偵測</li>
+  <li><strong>表格保留</strong>：Word、Excel、PDF 的表格轉成 Markdown 表格，跨頁的表接回一張</li>
+  <li><strong>小說變電子書</strong>：自動分章、附目錄，可排直排，保留封面與插圖</li>
+  <li><strong>簡繁轉換</strong>：簡轉繁（可選台灣用語）或繁轉簡</li>
+  <li><strong>檔案不離開電腦</strong>：不需要 API key，轉檔過程不連網</li>
+  <li><strong>也能當零件用</strong>：命令列版本可批次執行，接進腳本或 AI agent</li>
 </ul>
 
 <h2>常見問題</h2>
