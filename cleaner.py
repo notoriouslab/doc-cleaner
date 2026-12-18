@@ -451,12 +451,17 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
     if output_format == "vertical":
         stem = f"{stem}_直排"
 
-    # Resolve the collision suffix (if any) first on the primary format
-    primary_ext = ".md" if output_format in ("md", "both") else ".epub"
-    primary_path = os.path.join(output_dir, f"{stem}{primary_ext}")
-    if os.path.exists(primary_path):
+    # Resolve the collision suffix (if any) over every file this run writes:
+    # with "both", an .epub source converted beside itself must not be
+    # overwritten by the .epub output.
+    exts = {"md": (".md",), "both": (".md", ".epub")}.get(output_format, (".epub",))
+
+    def _taken(name):
+        return any(os.path.exists(os.path.join(output_dir, f"{name}{ext}")) for ext in exts)
+
+    if _taken(stem):
         counter = 1
-        while os.path.exists(os.path.join(output_dir, f"{stem}_{counter}{primary_ext}")):
+        while _taken(f"{stem}_{counter}"):
             counter += 1
         stem = f"{stem}_{counter}"
         logger.info(f"  Output collision resolved to stem: {stem}")

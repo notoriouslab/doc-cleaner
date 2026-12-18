@@ -26,6 +26,7 @@ def test_defaults_shape():
         "lang": None,
         "zh_convert": "none",
         "tw_phrases": False,
+        "keep_images": True,
     }
 
 
@@ -188,3 +189,20 @@ def test_zh_corrupt_values_fall_back(data_dir):
             json.dumps({"version": 1, "zh_convert": bad, "tw_phrases": "yes"}), encoding="utf-8")
         data = settings.load()
         assert data["zh_convert"] == "none" and data["tw_phrases"] is False
+
+
+def test_keep_images_round_trip(data_dir):
+    assert settings.load()["keep_images"] is True
+    for value in (False, True):
+        data = settings.load()
+        data["keep_images"] = value
+        settings.save(data)
+        assert settings.load()["keep_images"] is value
+
+
+def test_keep_images_corrupt_values_fall_back(data_dir):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    for bad in ("no", "false", 0, 1, None, [], {"v": False}):
+        (data_dir / settings.SETTINGS_FILENAME).write_text(
+            json.dumps({"version": 1, "keep_images": bad}), encoding="utf-8")
+        assert settings.load()["keep_images"] is True

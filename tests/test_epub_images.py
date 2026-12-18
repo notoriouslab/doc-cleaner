@@ -40,6 +40,14 @@ def _png(seed=0):
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def _sized(w, h, fmt="PNG"):
+    """A real picture of w x h pixels (solid colour, so it stays small)."""
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (90, 120, 100)).save(buf, fmt)
+    return buf.getvalue()
+
+
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 32
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
@@ -94,7 +102,7 @@ def _opf(cover_style="epub3"):
     )
 
 
-def _book(tmp_path, cover_style="epub3", name="book.epub"):
+def _book(tmp_path, cover_style="epub3", name="book.epub", chapter2=None, extra=None):
     p = tmp_path / name
     with zipfile.ZipFile(p, "w") as zf:
         zf.writestr("mimetype", "application/epub+zip")
@@ -106,13 +114,15 @@ def _book(tmp_path, cover_style="epub3", name="book.epub"):
         zf.writestr("OEBPS/cover.xhtml", COVER_PAGE)
         zf.writestr("OEBPS/ch1.xhtml", CHAPTER_1)
         zf.writestr("OEBPS/plate.xhtml", PLATE)
-        zf.writestr("OEBPS/ch2.xhtml", CHAPTER_2)
+        zf.writestr("OEBPS/ch2.xhtml", chapter2 or CHAPTER_2)
         zf.writestr("OEBPS/image/cover.jpg", JPEG)
         zf.writestr("OEBPS/image/icon1.png", _png(1))
         zf.writestr("OEBPS/image/icon2.png", _png(2))
         zf.writestr("OEBPS/image/pic01.png", _png(3))
         zf.writestr("OEBPS/image/pic02.png", _png(4))
         zf.writestr("OEBPS/image/vector.svg", SVG)
+        for entry, data in (extra or {}).items():
+            zf.writestr(entry, data)
     return str(p)
 
 
@@ -180,6 +190,10 @@ class TestToMarkdown:
     def test_folder_with_space_uses_angle_brackets(self):
         out = pictures.to_markdown("a ![x](epub-img:img0001.png) b", {"img0001.png": b""}, "my book_images")
         assert out == "a ![x](<my book_images/img0001.png>) b"
+
+    def test_folder_with_tab_uses_angle_brackets(self):
+        out = pictures.to_markdown("![c](epub-img:cover.jpg)", {"cover.jpg": b""}, "a\tb_images")
+        assert out == "![c](<a\tb_images/cover.jpg>)"
 
     def test_unknown_name_dropped(self):
         assert pictures.to_markdown("![](epub-img:img0009.png)", {}, "f") == ""
@@ -303,6 +317,15 @@ class TestProcessFile:
         assert "OEBPS/images/cover.jpg" in zipfile.ZipFile(out / "book.epub").namelist()
         assert (out / "book_images" / "cover.jpg").exists()
 
+    def test_both_beside_the_source_never_overwrites_it(self, tmp_path, config):
+        src = _book(tmp_path)
+        before = open(src, "rb").read()
+        status, md = process_file(src, None, None, config, str(tmp_path), output_format="both")
+        assert status == "ok"
+        assert open(src, "rb").read() == before
+        assert os.path.basename(md) == "book_1.md"
+        assert (tmp_path / "book_1.epub").exists() and (tmp_path / "book_1_images").is_dir()
+
     def test_epub_only_writes_no_folder(self, tmp_path, config):
         out = tmp_path / "out"
         process_file(_book(tmp_path), None, None, config, str(out), output_format="epub")
@@ -345,3 +368,50 @@ class TestProcessFile:
         expected = links.findall(open(plain, encoding="utf-8").read())
         assert len(expected) == 6       # cover, icon1, icon2, pic01, and pic01 + pic02 on the plate
         assert links.findall(open(md, encoding="utf-8").read()) == expected
+
+
+# ── a large picture inside a paragraph (Pages / iBooks Author books) ───────────
+
+BIG_IN_TEXT = _page(
+    "<h1>第二章</h1>"
+    '<p>藍籌率 34%。<span style="display:inline-block;width:32em">'
+    '<img src="image/big.png" alt="小島別墅" style="width:100%"/></span>之後的文字。</p>'
+)
+
+
+class TestLargePictureInText:
+    @pytest.mark.parametrize("w,h,fmt,expected", [
+        (2198, 1815, "PNG", True), (400, 10, "PNG", True), (10, 400, "JPEG", True),
+        (399, 399, "PNG", False), (280, 28, "GIF", False), (28, 28, "WEBP", False),
+    ])
+    def test_is_figure_by_longer_side(self, w, h, fmt, expected):
+        assert pictures.pixel_size(_sized(w, h, fmt)) == (w, h)
+        assert pictures.is_figure(_sized(w, h, fmt)) is expected
+
+    def test_unreadable_size_is_not_a_figure(self):
+        assert pictures.pixel_size(JPEG) is None
+        assert pictures.is_figure(b"not a picture") is False
+
+    def test_split_figures(self):
+        imgs = {"img0001.png": _sized(2000, 1500), "img0002.png": _png(), "img0003.jpg": JPEG}
+        big, icon, odd = (pictures.marker(n) for n in imgs)
+        text = f"前文 {big} 後文 {icon} 尾。\n\n{big}\n\n文字 {odd} 文字"
+        assert pictures.split_figures(text, imgs) == (
+            f"前文\n\n{big}\n\n後文 {icon} 尾。\n\n{big}\n\n文字 {odd} 文字")
+
+    def test_parser_puts_the_picture_on_its_own_line(self, tmp_path):
+        text, found = _parse(_book(tmp_path, chapter2=BIG_IN_TEXT,
+                                   extra={"OEBPS/image/big.png": _sized(2198, 1815)}))
+        name = next(n for n, d in found.items() if d == _sized(2198, 1815))
+        assert f"藍籌率 34%。\n\n{pictures.marker(name, '小島別墅')}\n\n之後的文字。" in text
+
+    @pytest.mark.parametrize("fmt", ["epub", "vertical"])
+    def test_epub_outputs_show_it_as_a_figure(self, tmp_path, config, fmt):
+        src = _book(tmp_path, chapter2=BIG_IN_TEXT, extra={"OEBPS/image/big.png": _sized(2198, 1815)})
+        status, path = process_file(src, None, None, config, str(tmp_path / "out"), output_format=fmt)
+        assert status == "ok"
+        zf = zipfile.ZipFile(path)
+        pages = "".join(zf.read(n).decode() for n in zf.namelist() if n.endswith(".xhtml"))
+        big = re.findall(r'<img src="\.\./images/(img\d+\.png)" alt="小島別墅"([^>]*)>', pages)
+        assert big and all('class="inline"' not in attrs for _, attrs in big)
+        assert 'class="inline"' in pages      # the 1x1 icon in chapter 1 stays inline

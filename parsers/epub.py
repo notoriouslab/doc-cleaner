@@ -238,6 +238,8 @@ def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name, collector
         body = clean_text(body)
         if not body.strip():
             continue
+        if collector is not None:
+            body = images_mod.split_figures(body, collector.out)
         if not heading and images_mod.only_pictures(body):
             if sections:
                 sections[-1] += f"\n\n{body}"

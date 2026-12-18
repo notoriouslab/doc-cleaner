@@ -4,7 +4,15 @@
 
 ### New Features
 
-- **EPUB pictures are kept**: converting an EPUB keeps its cover and illustrations. Markdown output gets a `<name>_images/` folder beside the `.md` with links to it; EPUB and vertical EPUB output carry the pictures inside the book, with the cover as the first page and the book's cover. Small icons inside a line of text stay in the line at text size. `--no-images` (or `"keep_images": false` under `output` in the config) drops them as before
+- **EPUB pictures are kept**: converting an EPUB keeps its cover and illustrations. Markdown output gets a `<name>_images/` folder beside the `.md` with links to it; EPUB and vertical EPUB output carry the pictures inside the book, with the cover as the first page and the book's cover. Small icons inside a line of text stay in the line at text size; a large picture set inside a paragraph (as Pages and iBooks Author books do) is moved onto its own line, so it shows full width rather than as a small inline picture. `--no-images` (or `"keep_images": false` under `output` in the config) drops them as before
+- **App redesign**: a wider window with two panes. The file list on the left shows each file's result in its own row (waiting, converting, done, skipped or failed, with preview and reveal buttons), and the settings stay in a sidebar on the right with the Convert button at its foot, so nothing is pushed out of view. Chinese conversion is one choice of four, including Simplified → Traditional with Taiwan wording; earlier preferences carry over. A switch keeps or drops EPUB covers and illustrations, and the preview shows the pictures of a converted EPUB
+- **Vertical EPUB: one rule for short Latin and digit runs**: any run of up to 3 characters with a letter or digit in it now stands upright in one cell (NFT, 23%, 1.5), where before only up to 3 digits or 2 letters did, so 23% and NFT no longer differ from 250 and DC. Longer numbers stay fullwidth and longer words sideways. A comma or question mark after a word is set apart as fullwidth punctuation instead of sharing its cell, and three or more dots become ⋯⋯ rather than a column of full stops
+
+### Fixes
+
+- **An EPUB converted to "both" beside itself overwrote the source book**: only the `.md` name was checked for a clash, so the new `.epub` replaced the original. Every file a run writes is now checked
+- **One file that crashed the converter stopped the app's batch** and left the window locked; it now shows as failed and the batch goes on
+- **Quitting the app after converting a PDF could crash it** (macOS showed a "Python quit unexpectedly" report): PyMuPDF's exit-time warning flush called back into Python after it had shut down. The app now stops MuPDF calling into Python before the window opens
 
 ## v1.8.0
 

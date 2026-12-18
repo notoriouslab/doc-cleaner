@@ -22,9 +22,9 @@
 
 <sub>macOS 版已通過 Apple 公證，下載後直接雙擊即可開啟。</sub>
 
-<img src="docs/screenshots/app-main.png" width="560" alt="Doc Cleaner 主畫面：拖放區、輸出位置與輸出格式選項">
+<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner 主畫面：左邊是檔案清單，右邊是輸出格式、中文轉換、輸出位置與 EPUB 圖片設定">
 
-<sub>拖進檔案或整個資料夾，選輸出位置與格式，按「轉換」。截圖使用合成的示範文件</sub>
+<sub>左邊放檔案，右邊選設定，按「轉換」。截圖使用合成的示範文件</sub>
 
 </div>
 
@@ -39,16 +39,15 @@
 - 🈶 **中文不亂碼**：Big5、GBK、UTF-16 等編碼自動辨識
 - 🔒 **隱私**：預設純文字抽取，不需要 API key、不連網；需要 AI 整理時也可以用本機的 Ollama
 
-<img src="docs/screenshots/app-preview.png" width="520" alt="轉後預覽：PDF 帳單的表格轉成 Markdown 後仍是完整表格">
+<img src="docs/screenshots/app-preview.png" width="720" alt="轉後預覽：EPUB 轉成 Markdown 後，封面圖片也一起顯示">
 
-<sub>轉後預覽：PDF 帳單裡的消費明細，轉成 Markdown 之後照樣是表格（示範帳單，商店與金額皆為虛構）</sub>
+<sub>轉後預覽：EPUB 轉成 Markdown 之後，封面和插圖也一起保留（示範書，內容為虛構）</sub>
 
 ## 怎麼用
 
-1. 開啟 App，把檔案或整個資料夾拖進視窗（或按「選擇檔案」）
-2. 選輸出位置：原檔旁邊、桌面，或自選資料夾
-3. 選輸出格式：Markdown、EPUB、兩者都要，或直排小說 EPUB；需要的話再選中文轉換
-4. 按「轉換」，完成後可以在 App 裡直接預覽
+1. 開啟 App，把檔案或整個資料夾拖進左邊的清單（或按「選擇檔案」）
+2. 在右邊選輸出格式（Markdown、EPUB、兩者，或直排小說）、中文轉換、輸出位置（原檔旁邊、桌面，或自選資料夾）；EPUB 的封面與插圖預設保留，不要的話關掉開關
+3. 按「轉換」，每個檔案的結果直接顯示在清單上，完成的可以在 App 裡預覽
 
 設定會記住，下次開啟沿用。
 

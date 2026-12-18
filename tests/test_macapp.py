@@ -2,6 +2,7 @@
 import json
 import platform
 import re
+import sys
 import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -590,34 +591,28 @@ class TestStartupLangResolution:
 
 
 class TestChineseConversionOption:
-    """The Chinese conversion row (every format) and its Taiwan-wording switch."""
+    """Chinese conversion (every format): one choice of four, stored as two keys."""
 
-    @pytest.mark.parametrize("value", ["none", "s2t", "t2s"])
-    def test_set_zh_convert_persists_valid_values(self, value):
+    @pytest.mark.parametrize("choice,zh,tw", [
+        ("none", "none", False), ("s2t", "s2t", False),
+        ("s2twp", "s2t", True), ("t2s", "t2s", False),
+    ])
+    def test_set_zh_choice_writes_both_keys_in_one_save(self, choice, zh, tw):
         api = _make_api()
+        api._settings.update(zh_convert="t2s", tw_phrases=True)
         with patch("macapp.app.settings.save") as save:
-            api.set_zh_convert(value)
+            api.set_zh_choice(choice)
         save.assert_called_once()
-        assert api._settings["zh_convert"] == value
+        assert api._settings["zh_convert"] == zh and api._settings["tw_phrases"] is tw
 
-    def test_set_zh_convert_ignores_invalid_values(self):
+    def test_set_zh_choice_ignores_invalid_values(self):
         api = _make_api()
-        api._settings["zh_convert"] = "none"
+        api._settings.update(zh_convert="none", tw_phrases=False)
         with patch("macapp.app.settings.save") as save:
-            for bad in ("s2twp", "S2T", "", None, 1, ["s2t"]):
-                api.set_zh_convert(bad)
+            for bad in ("s2tw", "S2T", "", None, 123, ["s2t"], {"v": "s2t"}):
+                api.set_zh_choice(bad)
         save.assert_not_called()
-        assert api._settings["zh_convert"] == "none"
-
-    def test_set_tw_phrases_persists_bools_only(self):
-        api = _make_api()
-        api._settings["tw_phrases"] = False
-        with patch("macapp.app.settings.save") as save:
-            for bad in (1, "true", None, [True]):
-                api.set_tw_phrases(bad)
-            save.assert_not_called()
-            api.set_tw_phrases(True)
-        assert api._settings["tw_phrases"] is True
+        assert api._settings["zh_convert"] == "none" and api._settings["tw_phrases"] is False
 
     def test_get_prefs_returns_both(self):
         api = _make_api()
@@ -643,19 +638,275 @@ class TestChineseConversionOption:
     def test_html_wiring(self):
         import macapp.app as appmod
         html = appmod._HTML
-        assert '<input type="radio" name="format" value="vertical">' in html
-        for value in ("none", "s2t", "t2s"):
-            assert f'<input type="radio" name="zh" value="{value}"' in html
-        assert "pywebview.api.set_zh_convert(this.value);" in html
-        assert "pywebview.api.set_tw_phrases(this.checked);" in html
-        assert "document.getElementById('opt-tw-phrases').checked = prefs.tw_phrases === true;" in html
-        # shown only with s2t, never a greyed-out tick that hides what the output gets
-        assert '<div id="tw-phrases-row" class="output-mode" style="display:none;' in html
-        assert "(checked && checked.value === 's2t') ? '' : 'none';" in html
-        assert '<input type="checkbox" id="opt-tw-phrases" disabled>' not in html
-        assert "set_s2t" not in html and "opt-s2t" not in html
+        for value in ("md", "epub", "both", "vertical"):
+            assert f'<input type="radio" name="format" value="{value}"' in html
+        assert "pywebview.api.set_output_format(this.value);" in html
+        for value in ("none", "s2t", "s2twp", "t2s"):
+            assert f'<option value="{value}" data-i18n=' in html
+        assert "pywebview.api.set_zh_choice(this.value);" in html
+        # an older version's s2t + Taiwan wording shows as the Taiwan-wording choice
+        assert ("var zhChoice = (prefs.zh_convert === 's2t' && prefs.tw_phrases === true)"
+                " ? 's2twp' : (prefs.zh_convert || 'none');") in html
+        for value in ("sibling", "desktop", "custom"):
+            assert f'<option value="{value}" data-i18n="output' in html
+        assert "pywebview.api.set_output_mode(mode);" in html
+        assert "document.getElementById('sel-output').value = 'sibling';" in html
+        assert "pywebview.api.set_keep_images(this.checked);" in html
+        assert "document.getElementById('opt-keep-images').checked = prefs.keep_images !== false;" in html
+        # the retired widgets and bridge calls are gone
+        for old in ("set_zh_convert", "set_tw_phrases", "opt-tw-phrases", "tw-phrases-row",
+                    'name="zh"', 'name="mode"'):
+            assert old not in html, old
 
     def test_strings_in_both_languages(self):
         import macapp.app as appmod
-        for key in ("formatVertical:", "zhLabel:", "zhNone:", "zhS2t:", "zhT2s:", "optTwPhrases:"):
-            assert appmod._HTML.count(key) == 2, key
+        for key in ("formatVertical", "zhLabel", "zhNone", "zhS2t", "zhS2twp", "zhT2s",
+                    "keepImages", "keepImagesHint", "dropMore", "stQueued", "stRunning",
+                    "stOk", "stSkipped", "stError", "stNotRun", "removeFile", "convertN"):
+            assert appmod._HTML.count(f"        {key}:") == 2, key
+        assert "optTwPhrases" not in appmod._HTML
+
+
+class TestTwoPaneLayout:
+    """The two-pane window and the file list that shows results (D1, D2, D5)."""
+
+    def test_window_size(self):
+        import inspect
+        import macapp.app as appmod
+        src = inspect.getsource(appmod.main)
+        assert "width=880," in src and "height=600," in src and "min_size=(760, 520)," in src
+
+    def test_whole_left_pane_is_the_drop_target(self):
+        import macapp.app as appmod
+        assert '<main class="pane" id="drop-zone">' in appmod._HTML
+
+    def test_results_land_on_rows_by_batch_order(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        assert "batch = selectedPaths.slice();" in html
+        assert "if (!batch || cursor >= batch.length) return;  // stray result" in html
+        assert "rows[cursor] = { st: st, result: result };" in html
+
+    def test_batch_end_marks_unreached_rows(self):
+        import macapp.app as appmod
+        assert ("if (row.st === 'queued' || row.st === 'running') "
+                "{ row.st = 'error'; row.notRun = true; }") in appmod._HTML
+
+    def test_settings_locked_while_busy(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        assert "document.querySelectorAll('.sidebar input, .sidebar select')" in html
+        assert "if (busy) { renderFiles(); return; }  // no list changes mid-batch" in html
+
+    def test_picture_toggle_dims_but_stays_enabled(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        assert '<input type="checkbox" id="opt-keep-images" checked>' in html
+        assert "classList.toggle('dim', !hasEpub())" in html
+
+
+class TestKeepImagesOption:
+    """The EPUB picture toggle: preference, bridge and conversion config."""
+
+    def test_set_keep_images_persists_bools_only(self):
+        api = _make_api()
+        api._settings["keep_images"] = True
+        with patch("macapp.app.settings.save") as save:
+            for bad in ("x", "false", 0, None, [False]):
+                api.set_keep_images(bad)
+            save.assert_not_called()
+            api.set_keep_images(False)
+            save.assert_called_once()
+        assert api._settings["keep_images"] is False
+
+    def test_get_prefs_returns_keep_images(self):
+        api = _make_api()
+        api._settings["keep_images"] = False
+        assert api.get_prefs()["keep_images"] is False
+
+    @pytest.mark.parametrize("stored,expected", [(True, True), (False, False)])
+    def test_run_batch_passes_keep_images_in_config(self, tmp_path, stored, expected):
+        api = _make_api()
+        api._settings["keep_images"] = stored
+        fake_result = {"file": "a.epub", "input": "a.epub", "output": None, "status": "ok", "error": None}
+        with patch("macapp.app._core._build_env", return_value=({}, None, None)), \
+             patch("macapp.app._core._run_one", return_value=fake_result) as run_one:
+            api._run_batch([str(tmp_path / "a.epub")], "sibling", None, "md")
+        assert run_one.call_args[0][3]["output"]["keep_images"] is expected
+
+
+class TestRunBatchAlwaysCompletes:
+    """A batch always ends with onComplete(), whatever fails along the way."""
+
+    @staticmethod
+    def _calls(api):
+        return [c.args[0] for c in api._window.evaluate_js.call_args_list]
+
+    def test_failing_file_becomes_an_error_row_and_the_batch_goes_on(self, tmp_path):
+        api = _make_api()
+        good = {"file": "b.txt", "input": "b.txt", "output": "b.md", "preview": "b.md",
+                "status": "ok", "error": None}
+        with patch("macapp.app._core._build_env", return_value=({}, None, None)), \
+             patch("macapp.app._core._run_one", side_effect=[RuntimeError("boom"), good]):
+            api._run_batch([str(tmp_path / "a.txt"), str(tmp_path / "b.txt")], "sibling", None, "md")
+        calls = self._calls(api)
+        assert [c.split("(")[0] for c in calls] == [
+            "onProgress", "onResult", "onProgress", "onResult", "onComplete"]
+        first = json.loads(calls[1][len("onResult("):-1])
+        assert first["status"] == "error" and "boom" in first["error"]
+        assert first["file"] == "a.txt" and first["output"] is None and first["preview"] is None
+        assert set(first) == {"file", "input", "output", "preview", "status", "error"}
+
+    def test_build_env_failure_still_completes(self, tmp_path):
+        api = _make_api()
+        with patch("macapp.app._core._build_env", side_effect=RuntimeError("env")), \
+             patch("macapp.app._core._run_one") as run_one:
+            with pytest.raises(RuntimeError):
+                api._run_batch([str(tmp_path / "a.txt")], "sibling", None, "md")
+        assert self._calls(api)[-1] == "onComplete()"
+        run_one.assert_not_called()
+
+    def test_window_failure_still_completes(self, tmp_path):
+        api = _make_api()
+
+        def fake_eval(code):
+            if code.startswith("onProgress"):
+                raise RuntimeError("window gone")
+        api._window.evaluate_js.side_effect = fake_eval
+        with patch("macapp.app._core._build_env", return_value=({}, None, None)), \
+             patch("macapp.app._core._run_one") as run_one:
+            with pytest.raises(RuntimeError):
+                api._run_batch([str(tmp_path / "a.txt")], "sibling", None, "md")
+        assert self._calls(api)[-1] == "onComplete()"
+        run_one.assert_not_called()
+
+
+# ── preview pictures (redesign-app-two-pane D6) ──────────────────────────────
+
+_PNG_HEAD = b"\x89PNG\r\n\x1a\n"
+
+
+def _png(path, size=64):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_PNG_HEAD + b"\0" * (size - len(_PNG_HEAD)))
+    return path
+
+
+class TestPreviewPictures:
+    def _book(self, tmp_path):
+        root = tmp_path / "out"
+        _png(root / "book_images" / "cover.png")
+        (root / "book_images" / "fake.png").write_text("not a picture", encoding="utf-8")
+        _png(tmp_path / "secret.png")
+        return root
+
+    def _preview(self, md_path, text):
+        md_path.write_text(text, encoding="utf-8")
+        return _make_api().preview_markdown(str(md_path))
+
+    def test_only_the_local_picture_inside_the_folder_loads(self, tmp_path):
+        root = self._book(tmp_path)
+        (root / "book_images" / "out.png").symlink_to(tmp_path / "secret.png")
+        md = "\n\n".join([
+            "![cover](book_images/cover.png)",
+            "![fake](book_images/fake.png)",
+            "![up](../secret.png)",
+            f"![abs]({tmp_path / 'secret.png'})",
+            "![web](https://e.com/a.png)",
+            "![file](<file:///etc/passwd>)",
+            "![link](book_images/out.png)",
+            "![gone](book_images/missing.png)",
+        ])
+        out = self._preview(root / "book.md", md)
+        assert out.count("<img") == 1
+        assert out.count("data:image/png;base64,") == 1
+        assert 'alt="cover"' in out
+        for alt in ("fake", "up", "abs", "web", "file", "link", "gone"):
+            assert alt in out
+
+    def test_angle_bracket_and_colon_folders(self, tmp_path):
+        root = tmp_path / "out"
+        _png(root / "my book_images" / "cover.png")
+        _png(root / "Note: x_images" / "a.png")
+        out = self._preview(root / "b.md",
+                            "![a](<my book_images/cover.png>)\n\n![b](<Note: x_images/a.png>)")
+        assert out.count("<img") == 2
+
+    def test_bad_paths_never_break_the_whole_preview(self, tmp_path):
+        root = self._book(tmp_path)
+        (root / "l1").symlink_to(root / "l2")
+        (root / "l2").symlink_to(root / "l1")
+        out = self._preview(root / "book.md",
+                            "# Title\n\n![loop](l1)\n\n![w](https://e.com/a.png)\n\n![c](book_images/cover.png)")
+        assert "<h1>Title</h1>" in out
+        assert out.count("<img") == 1
+
+    def test_nul_path_returns_none(self, tmp_path):
+        from macapp.app import _picture_loader
+        assert _picture_loader(str(tmp_path))("a\x00b.png") is None
+
+    def test_size_caps(self, tmp_path, monkeypatch):
+        import builtins
+        import macapp.app as appmod
+        monkeypatch.setattr(appmod, "_PREVIEW_PICTURE_MAX", 100)
+        monkeypatch.setattr(appmod, "_PREVIEW_PICTURES_TOTAL", 150)
+        d = tmp_path / "b_images"
+        _png(d / "big.png", 120)
+        _png(d / "a.png", 80)
+        _png(d / "b.png", 80)
+        _png(d / "c.png", 60)
+        opened = []
+        real_open = builtins.open
+
+        def spy(file, *a, **k):
+            opened.append(str(file))
+            return real_open(file, *a, **k)
+
+        monkeypatch.setattr(builtins, "open", spy)
+        load = appmod._picture_loader(str(tmp_path))
+        assert load("b_images/big.png") is None
+        assert not any(p.endswith("big.png") for p in opened)
+        assert load("b_images/a.png") is not None   # total 80
+        assert load("b_images/b.png") is None       # would reach 160
+        assert load("b_images/c.png") is not None   # total 140
+
+    def test_each_preview_has_its_own_total(self, tmp_path, monkeypatch):
+        import macapp.app as appmod
+        monkeypatch.setattr(appmod, "_PREVIEW_PICTURES_TOTAL", 100)
+        _png(tmp_path / "i" / "a.png", 80)
+        out1 = self._preview(tmp_path / "x.md", "![a](i/a.png)")
+        out2 = self._preview(tmp_path / "x.md", "![a](i/a.png)")
+        assert out1.count("<img") == 1 and out2.count("<img") == 1
+
+    def test_jpeg_gets_its_mime_type(self, tmp_path):
+        (tmp_path / "i").mkdir()
+        (tmp_path / "i" / "p.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\0" * 20)
+        out = self._preview(tmp_path / "x.md", "![p](i/p.jpg)")
+        assert 'src="data:image/jpeg;base64,' in out
+
+
+class TestQuitAfterPdf:
+    """Quit (Cmd+Q) after a PDF must not crash in PyMuPDF's exit-time warning flush."""
+
+    def test_unhooks_mupdf_python_callbacks(self):
+        import pymupdf
+        from macapp.app import _quiet_mupdf_at_exit
+        with patch.object(pymupdf.mupdf, "fz_flush_warnings") as flush, \
+             patch.object(pymupdf.mupdf, "fz_set_warning_callback") as warn, \
+             patch.object(pymupdf.mupdf, "fz_set_error_callback") as err:
+            _quiet_mupdf_at_exit()
+        flush.assert_called_once_with()
+        warn.assert_called_once_with(None)
+        err.assert_called_once_with(None)
+
+    def test_missing_pymupdf_is_fine(self):
+        from macapp.app import _quiet_mupdf_at_exit
+        with patch.dict(sys.modules, {"pymupdf": None}):
+            _quiet_mupdf_at_exit()
+
+    def test_main_unhooks_before_the_window_starts(self):
+        import inspect
+        import macapp.app as appmod
+        src = inspect.getsource(appmod.main)
+        assert 'if sys.platform == "darwin":  # the crash is in AppKit' in src
+        assert 0 < src.index("_quiet_mupdf_at_exit()") < src.index("webview.start(")

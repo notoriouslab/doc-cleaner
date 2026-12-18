@@ -153,13 +153,29 @@ class TestQuotesAndDigits:
         ("135张", '<span class="tcy">135</span>张'),
         ("第1358章", "第１３５８章"),
         ("X光", '<span class="tcy">X</span>光'),
-        ("UFO来了", "UFO来了"),          # words keep running sideways
-        ("A12", "A12"),
-        ("1.5倍", "１．５倍"),
+        ("UFO来了", '<span class="tcy">UFO</span>来了'),   # up to 3 characters: one cell
+        ("A12", '<span class="tcy">A12</span>'),
+        ("1.5倍", '<span class="tcy">1.5</span>倍'),
+        ("23%", '<span class="tcy">23%</span>'),
+        ("NFTs", "NFTs"),               # a longer word keeps running sideways
+        ("0.5ETH", "0.5ETH"),
+        ("62.9", "６２．９"),             # a longer number goes fullwidth
+        ("3,000个", "３，０００个"),
         ("12:30", '１２<span class="tcy">：</span>３０'),
         ("他说：好；行", '他说<span class="tcy">：</span>好<span class="tcy">；</span>行'),
-        ("a<b", "a&lt;b"),
-        ("Tom & Jerry", "Tom ＆ Jerry"),
+        ("a<b", '<span class="tcy">a&lt;b</span>'),
+        ("等等...", "等等⋯⋯"),           # three or more dots: an ellipsis
+        ("卖完 ....）", "卖完 ⋯⋯）"),
+        ("wait....), 好", "wait⋯⋯）， 好"),
+        ("ArkDev.wrld", "ArkDev.wrld"),
+        ("..", "．．"),
+        ("FB, IG", '<span class="tcy">FB</span>， <span class="tcy">IG</span>'),   # a mark at either end
+        ("NFT, 好", '<span class="tcy">NFT</span>， 好'),                        # is not part of the run
+        ("Meeting?", "Meeting？"),
+        (",3,000", "，３，０００"),
+        ("OK;", '<span class="tcy">OK</span><span class="tcy">；</span>'),
+        ("?!", "？！"),
+        ("Tom & Jerry", '<span class="tcy">Tom</span> ＆ Jerry'),
         ("<&>", "＜＆＞"),
     ])
     def test_latin_digits_and_colons_stand_upright(self, text, html):

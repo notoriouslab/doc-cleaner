@@ -45,6 +45,7 @@ DEFAULTS = {
     "lang": None,
     "zh_convert": "none",
     "tw_phrases": False,
+    "keep_images": True,
 }
 
 # Per-key validators: a stored value is accepted only if it passes, else the
@@ -69,6 +70,9 @@ def _valid(key, value):
         return isinstance(value, str) and value in _VALID_ZH_CONVERT
     if key == "tw_phrases":
         # With s2t: also convert to Taiwan wording (OpenCC s2twp); bool only
+        return isinstance(value, bool)
+    if key == "keep_images":
+        # Keep the cover and illustrations of an EPUB source; bool only
         return isinstance(value, bool)
     if key == "lang":
         # None = follow system-locale auto-detection

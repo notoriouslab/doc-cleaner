@@ -30,6 +30,13 @@ _MAX_INLINE = 50_000
 
 _ALLOWED_SCHEMES = ("http://", "https://", "mailto:")
 
+# A picture: ![alt](path) or ![alt](<path>). Matched on the raw text (before
+# escaping) so the angle-bracket form and paths holding "&" reach the loader as
+# written; the path never reaches the output, only what the loader returns.
+_PICTURE_RE = re.compile(r"!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))\)")
+# The only src an <img> may carry: an inline raster picture, nothing else.
+_DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$")
+
 # A table delimiter row as the parsers actually emit it: "| --- | --- |"
 # (surrounding spaces, >=1 dash, optional alignment colons) — NOT a strict "|---|".
 _TABLE_DELIM_RE = re.compile(r"^\s*\|(\s*:?-+:?\s*\|)+\s*$")
@@ -46,7 +53,9 @@ def _link_sub(m):
     # url here is already HTML-escaped. Defense in depth: a clean URL has no raw
     # quote / angle bracket / whitespace, so reject (render inert) if the escaped
     # url shows any of those entities — never emit a link for a suspicious URL.
-    if any(bad in url for bad in ("&quot;", "&lt;", "&gt;", "&#x27;", " ", "\t")):
+    # \x00 / \x01 are the code-span and picture stash markers: restored later
+    # into markup, they must never sit inside an href.
+    if any(bad in url for bad in ("&quot;", "&lt;", "&gt;", "&#x27;", " ", "\t", "\x00", "\x01")):
         return m.group(0)
     # Scheme whitelist; the prefixes have no special chars so escaping is moot.
     if url.lower().startswith(_ALLOWED_SCHEMES):
@@ -54,10 +63,14 @@ def _link_sub(m):
     return m.group(0)  # disallowed scheme → leave inert (already escaped) text
 
 
-def _inline(text):
-    """Render inline markup from a raw text run into safe HTML."""
+def _inline(text, loader=None):
+    """Render inline markup from a raw text run into safe HTML.
+
+    loader(path) -> data URI or None shows pictures; without it every picture
+    shows as its alt text."""
     # Pathological-input guard: skip inline regexes for oversized runs (the link
     # pattern backtracks quadratically on unclosed brackets) — just escape.
+    # Pictures in such a run stay as their raw Markdown text.
     if len(text) > _MAX_INLINE:
         return html.escape(text, quote=True)
     # 1) Stash code spans (escaped content) so * _ inside them aren't formatted.
@@ -68,6 +81,20 @@ def _inline(text):
         return f"\x00{len(codes) - 1}\x00"
 
     tmp = re.sub(r"`([^`]+)`", _stash, text)
+    # 1b) Pictures, on the raw text: each becomes an <img> (clean data URI from
+    # the loader only) or its escaped alt text, stashed until the end.
+    pictures = []
+
+    def _picture(m):
+        alt = html.escape(m.group(1), quote=True)
+        src = loader(m.group(2) or m.group(3)) if loader else None
+        if isinstance(src, str) and _DATA_URI_RE.match(src):
+            pictures.append(f'<img src="{src}" alt="{alt}">')
+        else:
+            pictures.append(alt)
+        return f"\x01{len(pictures) - 1}\x01"
+
+    tmp = _PICTURE_RE.sub(_picture, tmp)
     # 2) Escape everything else (markers like * _ [ ] ( ) survive escaping).
     tmp = html.escape(tmp, quote=True)
     # 3) Links — operate on the escaped string; href value stays escaped.
@@ -79,6 +106,8 @@ def _inline(text):
     tmp = re.sub(r"(?<!\w)_([^_]+)_(?!\w)", r"<em>\1</em>", tmp)
     # 5) Restore code spans.
     tmp = re.sub(r"\x00(\d+)\x00", lambda m: f"<code>{codes[int(m.group(1))]}</code>", tmp)
+    # 6) Restore pictures.
+    tmp = re.sub(r"\x01(\d+)\x01", lambda m: pictures[int(m.group(1))], tmp)
     return tmp
 
 
@@ -111,12 +140,12 @@ def _split_row(line):
     return cells
 
 
-def _render_table(table_lines):
+def _render_table(table_lines, loader=None):
     header = _split_row(table_lines[0])
-    th = "".join(f"<th>{_inline(c)}</th>" for c in header)
+    th = "".join(f"<th>{_inline(c, loader)}</th>" for c in header)
     body = ""
     for line in table_lines[2:]:  # skip header + delimiter
-        tds = "".join(f"<td>{_inline(c)}</td>" for c in _split_row(line))
+        tds = "".join(f"<td>{_inline(c, loader)}</td>" for c in _split_row(line))
         body += f"<tr>{tds}</tr>"
     return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
 
@@ -165,7 +194,7 @@ def _starts_block(line, nextline):
     return False
 
 
-def _render_blocks(text):
+def _render_blocks(text, loader=None):
     lines = text.split("\n")
     n = len(lines)
     out = []
@@ -192,7 +221,7 @@ def _render_blocks(text):
         m = _HEADING_RE.match(line)
         if m:
             level = len(m.group(1))
-            out.append(f"<h{level}>{_inline(m.group(2).strip())}</h{level}>")
+            out.append(f"<h{level}>{_inline(m.group(2).strip(), loader)}</h{level}>")
             i += 1
             continue
 
@@ -209,7 +238,7 @@ def _render_blocks(text):
             while i < n and lines[i].strip() and "|" in lines[i]:
                 table_lines.append(lines[i])
                 i += 1
-            out.append(_render_table(table_lines))
+            out.append(_render_table(table_lines, loader))
             continue
 
         # Blockquote.
@@ -218,7 +247,7 @@ def _render_blocks(text):
             while i < n and lines[i].strip().startswith(">"):
                 quote.append(re.sub(r"^\s*>\s?", "", lines[i]))
                 i += 1
-            out.append(f"<blockquote>{_inline(' '.join(quote).strip())}</blockquote>")
+            out.append(f"<blockquote>{_inline(' '.join(quote).strip(), loader)}</blockquote>")
             continue
 
         # Unordered list.
@@ -227,7 +256,7 @@ def _render_blocks(text):
             while i < n and _UL_RE.match(lines[i]):
                 items.append(_UL_RE.sub("", lines[i]).strip())
                 i += 1
-            out.append("<ul>" + "".join(f"<li>{_inline(it)}</li>" for it in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{_inline(it, loader)}</li>" for it in items) + "</ul>")
             continue
 
         # Ordered list.
@@ -236,7 +265,7 @@ def _render_blocks(text):
             while i < n and _OL_RE.match(lines[i]):
                 items.append(_OL_RE.sub("", lines[i]).strip())
                 i += 1
-            out.append("<ol>" + "".join(f"<li>{_inline(it)}</li>" for it in items) + "</ol>")
+            out.append("<ol>" + "".join(f"<li>{_inline(it, loader)}</li>" for it in items) + "</ol>")
             continue
 
         # Paragraph (collect until a blank line or a new block).
@@ -245,22 +274,25 @@ def _render_blocks(text):
             para.append(lines[i].strip())
             i += 1
         if para:
-            out.append(f"<p>{_inline(' '.join(para))}</p>")
+            out.append(f"<p>{_inline(' '.join(para), loader)}</p>")
         else:
             i += 1  # defensive: never spin on an unconsumed line
     return out
 
 
-def render(markdown_text):
-    """Render our Markdown output into a safe, whitelisted HTML string."""
+def render(markdown_text, image_loader=None):
+    """Render our Markdown output into a safe, whitelisted HTML string.
+
+    image_loader(path) -> "data:image/...;base64,..." or None decides which
+    pictures are shown; anything but a clean raster data URI shows alt text."""
     if not markdown_text:
         return ""
-    # Strip NUL: it has no Markdown meaning, and the inline code-span stash uses
-    # \x00 sentinels — a literal \x00 in the source would otherwise collide.
-    markdown_text = markdown_text.replace("\x00", "")
+    # Strip NUL and \x01: no Markdown meaning, and the inline code-span and
+    # picture stashes use them as sentinels — literal ones would collide.
+    markdown_text = markdown_text.replace("\x00", "").replace("\x01", "")
     title, body = _split_frontmatter(markdown_text)
     parts = []
     if title:
         parts.append(f'<p class="meta">{html.escape(title, quote=True)}</p>')
-    parts.extend(_render_blocks(body))
+    parts.extend(_render_blocks(body, image_loader))
     return "\n".join(parts)

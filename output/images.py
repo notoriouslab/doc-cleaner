@@ -13,7 +13,11 @@ is not in the dict is dropped, so text from elsewhere can never pull a file in.
 
 A picture on a line of its own is a figure; one inside a line of text (a small
 icon or a glyph drawn as a picture) stays in the line at the size of the text.
+A large picture inside a paragraph (Pages and iBooks Author books put their
+illustrations right after the text) is moved onto a line of its own by
+split_figures, so it shows as a figure too.
 """
+import io
 import re
 
 MARKER_RE = re.compile(
@@ -64,6 +68,63 @@ def only_pictures(text):
     return bool(MARKER_RE.search(text)) and not strip_markers(text).strip()
 
 
+# The longer side, in pixels, from which a picture inside a paragraph is an
+# illustration rather than an icon. Measured 2026-12-18: of 8 real books, two
+# set pictures inside text: 28 px icons, and illustrations of 2198 px and up;
+# the 71 test books of an EPUB reader set icons of up to 280 px inside text.
+# A wide, short picture inside a sentence (a 280 x 28 ornament drawn at 2x)
+# would be moved out too.
+FIGURE_MIN_SIDE = 400
+
+
+def pixel_size(data):
+    """(width, height) of a picture, or None when it cannot be read."""
+    try:
+        from PIL import Image  # reads the header only; the picture is not decoded
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "GIF", "WEBP")) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+def is_figure(data):
+    """True for a picture large enough to stand on its own (see FIGURE_MIN_SIDE).
+
+    A picture whose size cannot be read is not one: it stays where it is."""
+    size = pixel_size(data)
+    return size is not None and max(size) >= FIGURE_MIN_SIDE
+
+
+def split_figures(text, images):
+    """Move each large picture inside a line of text onto a line of its own.
+
+    Small pictures stay where they are; a picture whose size cannot be read
+    stays too, as before."""
+    out = []
+    for line in text.split("\n"):
+        marks = list(MARKER_RE.finditer(line))
+        big = [m for m in marks if is_figure(images.get(m.group(2), b""))]
+        if not big or only_pictures(line):
+            out.append(line)
+            continue
+        pieces, cur, pos = [], "", 0
+        for m in marks:
+            if m in big:
+                cur += line[pos:m.start()]
+                if cur.strip():
+                    pieces.append(cur.strip())
+                pieces.append(m.group(0))
+                cur = ""
+            else:
+                cur += line[pos:m.end()]
+            pos = m.end()
+        cur += line[pos:]
+        if cur.strip():
+            pieces.append(cur.strip())
+        out.append("\n\n".join(pieces))
+    return "\n".join(out)
+
+
 def is_cover(name):
     return name.startswith("cover.")
 
@@ -81,7 +142,7 @@ def used_names(text, images):
 def to_markdown(text, images, folder):
     """Point the markers at `folder` (relative to the .md); drop unknown ones."""
     target = folder.replace("\\", "/")
-    if any(c in target for c in " ()<>"):
+    if any(c.isspace() or c in "()<>" for c in target):
         def link(name):
             return f"<{target}/{name}>"
     else:

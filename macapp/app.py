@@ -4,9 +4,12 @@ doc-cleaner macOS GUI — pywebview desktop app.
 Entry point: main()
 Bridge:      Api class (exposed as pywebview.api in JS)
 """
+import base64
 import json
 import locale
+import logging
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -18,6 +21,9 @@ import webview
 import cleaner
 import core as _core
 from macapp import mdpreview, settings
+from output import images as _images
+
+logger = logging.getLogger(__name__)
 
 GITHUB_URL = "https://github.com/notoriouslab/doc-cleaner"
 
@@ -64,71 +70,137 @@ _HTML = """<!DOCTYPE html>
   <title>Doc Cleaner</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
-      background: #f5f5f7; color: #1d1d1f; padding: 24px; min-height: 100vh;
+      background: #f5f5f7; color: #1d1d1f; font-size: 14px;
     }
-    .header-row {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 20px;
-    }
-    h1 { font-size: 22px; font-weight: 600; }
-    .header-actions { display: flex; gap: 8px; align-items: center; }
-    .card {
-      background: white; border-radius: 12px; padding: 20px; margin-bottom: 16px;
-      box-shadow: 0 1px 3px rgba(0,0,0,.1);
-    }
-    .drop-zone {
-      border: 2px dashed #c7c7cc; border-radius: 8px; padding: 32px 20px;
-      text-align: center; color: #8e8e93; transition: all .2s; cursor: pointer;
-    }
-    .drop-zone.hover { border-color: #007aff; background: #f0f6ff; color: #007aff; }
-    .drop-zone p { margin: 8px 0; }
-    .drop-zone .hint { font-size: 13px; }
     button {
-      border: none; border-radius: 8px; cursor: pointer; font-size: 15px;
-      padding: 10px 20px; font-family: inherit; transition: opacity .15s;
+      border: none; border-radius: 8px; cursor: pointer; font-size: 13px;
+      padding: 7px 14px; font-family: inherit; transition: opacity .15s;
     }
     button:active { opacity: .7; }
+    button:disabled { opacity: .4; cursor: default; }
     .btn-primary { background: #007aff; color: white; }
     .btn-secondary { background: #e5e5ea; color: #1d1d1f; }
     .btn-header {
-      background: #f2f2f7; color: #007aff; font-size: 13px;
-      padding: 6px 12px; border-radius: 8px;
+      background: #e8e8ed; color: #007aff; font-size: 12px;
+      padding: 5px 10px; border-radius: 6px;
     }
-    .btn-header:hover { background: #e5e5ea; }
-    button:disabled { opacity: .4; cursor: default; }
-    .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
-    .output-mode { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 15px; }
-    .output-mode label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    #file-list {
-      list-style: none; font-size: 13px; color: #636366; max-height: 140px;
-      overflow-y: auto; margin-top: 12px;
+    .btn-header:hover { background: #dcdce1; }
+
+    /* Two panes (D1): file list on the left, settings sidebar on the right */
+    .app { display: flex; height: 100vh; }
+    .pane {
+      flex: 1; min-width: 0; display: flex; flex-direction: column;
+      gap: 10px; padding: 18px;
     }
+    .header-row { display: flex; align-items: center; justify-content: space-between; }
+    h1 { font-size: 18px; font-weight: 600; }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
+    .status-row {
+      display: flex; gap: 12px; align-items: baseline; min-height: 18px;
+      font-size: 12px; color: #636366;
+    }
+    .status-row span:empty { display: none; }
+    #progress-label { font-weight: 500; }
+    #notice { color: #b8860b; }
+    .list-card {
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+      background: white; border-radius: 10px; padding: 6px 14px 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,.08); border: 2px solid transparent;
+      transition: border-color .2s, background .2s;
+    }
+    .pane.hover .list-card { border-color: #007aff; background: #f0f6ff; }
+    .empty {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 8px; color: #8e8e93; text-align: center;
+      border: 2px dashed #d1d1d6; border-radius: 8px; margin: 8px 0;
+    }
+    .empty .big { font-size: 17px; color: #636366; }
+    .empty .hint { font-size: 12px; }
+    #file-list { list-style: none; flex: 1; min-height: 0; overflow-y: auto; }
     #file-list li {
-      padding: 4px 0; border-bottom: 1px solid #f2f2f7;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 2px; border-bottom: 1px solid #f0f0f2; font-size: 13px;
     }
-    #file-list li:last-child { border: none; }
-    #file-count { font-size: 13px; color: #8e8e93; margin-top: 8px; }
-    #progress-label { font-size: 14px; color: #636366; min-height: 20px; }
-    #results { list-style: none; max-height: 320px; overflow-y: auto; }
-    #results li {
-      display: flex; align-items: flex-start; gap: 10px;
-      padding: 10px 0; border-bottom: 1px solid #f2f2f7; font-size: 14px;
+    #file-list li:last-child { border-bottom: none; }
+    .ext {
+      font-size: 10px; font-weight: 700; color: white; border-radius: 4px;
+      padding: 2px 4px; min-width: 42px; text-align: center; flex-shrink: 0;
     }
-    #results li:last-child { border: none; }
-    .icon { font-size: 18px; line-height: 1; flex-shrink: 0; }
+    .ext-pdf { background: #e5534b; } .ext-doc { background: #2b6cd4; }
+    .ext-epub { background: #3a9a5b; } .ext-sheet { background: #1f7a4d; }
+    .ext-slide { background: #d9822b; } .ext-other { background: #8e8e93; }
     .file-info { flex: 1; min-width: 0; }
-    .file-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .file-err  { font-size: 12px; color: #ff3b30; margin-top: 2px; }
+    .file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-err { font-size: 11px; color: #ff3b30; margin-top: 2px; word-break: break-word; }
+    .st { font-size: 12px; color: #8e8e93; flex-shrink: 0; }
+    .st-ok { color: #2e9a4b; } .st-skipped { color: #b8860b; } .st-error { color: #ff3b30; }
     .btn-reveal {
-      background: #f2f2f7; color: #007aff; font-size: 12px;
-      padding: 4px 10px; border-radius: 6px; flex-shrink: 0;
+      background: #eef3ff; color: #007aff; font-size: 11px;
+      padding: 4px 8px; border-radius: 6px; flex-shrink: 0;
     }
+    .btn-remove {
+      background: none; color: #aeaeb2; font-size: 16px; line-height: 1;
+      padding: 2px 6px; flex-shrink: 0;
+    }
+    .btn-remove:hover { color: #ff3b30; }
+    .input-strip {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding-top: 10px; border-top: 1px solid #f0f0f2; font-size: 12px; color: #8e8e93;
+    }
+
+    .sidebar {
+      width: 290px; flex-shrink: 0; background: white; border-left: 1px solid #e0e0e5;
+      padding: 18px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+    }
+    .group { display: flex; flex-direction: column; gap: 6px; }
+    .grp-title { font-size: 11px; font-weight: 700; color: #8e8e93; letter-spacing: .04em; }
+    .seg {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
+      background: #e8e8ed; border-radius: 8px; padding: 2px;
+    }
+    .seg label { position: relative; cursor: pointer; }
+    .seg input { position: absolute; opacity: 0; pointer-events: none; }
+    .seg span {
+      display: block; text-align: center; font-size: 12px; padding: 6px 4px;
+      border-radius: 6px; color: #333;
+    }
+    .seg input:checked + span { background: white; box-shadow: 0 1px 2px rgba(0,0,0,.15); font-weight: 600; }
+    .seg input:focus-visible + span { outline: 2px solid #007aff; }
+    .seg input:disabled + span { opacity: .5; cursor: default; }
+    select {
+      width: 100%; font-size: 13px; font-family: inherit; padding: 5px 6px;
+      border: 1px solid #d1d1d6; border-radius: 6px; background: white;
+    }
+    #custom-dir-row { font-size: 11px; color: #636366; word-break: break-all; }
+    .btn-link {
+      background: none; color: #007aff; font-size: 11px; padding: 0;
+      border-radius: 0; text-decoration: underline;
+    }
+    .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+    .toggle input { position: absolute; opacity: 0; pointer-events: none; }
+    .sw {
+      width: 32px; height: 20px; border-radius: 10px; background: #d1d1d6;
+      position: relative; flex-shrink: 0; transition: background .15s;
+    }
+    .sw::after {
+      content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px;
+      border-radius: 50%; background: white; transition: left .15s;
+      box-shadow: 0 1px 2px rgba(0,0,0,.2);
+    }
+    .toggle input:checked + .sw { background: #34c759; }
+    .toggle input:checked + .sw::after { left: 14px; }
+    .toggle input:focus-visible + .sw { outline: 2px solid #007aff; }
+    .toggle input:disabled + .sw { opacity: .5; }
+    #keep-images-row.dim { opacity: .55; }
+    #keep-images-hint { font-size: 11px; color: #8e8e93; display: none; }
+    #keep-images-row.dim #keep-images-hint { display: block; }
+    .spacer { flex: 1; }
     .btn-convert {
-      background: #34c759; color: white; font-size: 16px;
-      padding: 12px 32px; border-radius: 10px; width: 100%; margin-top: 4px;
+      background: #34c759; color: white; font-size: 15px; font-weight: 600;
+      padding: 11px; border-radius: 9px; width: 100%;
     }
     /* About overlay */
     #about-overlay {
@@ -183,71 +255,85 @@ _HTML = """<!DOCTYPE html>
     .preview-body table { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
     .preview-body th, .preview-body td { border: 1px solid #d1d1d6; padding: 5px 10px; text-align: left; }
     .preview-body th { background: #f2f2f7; }
+    .preview-body img {
+      max-width: 100%; max-height: 50vh; width: auto; height: auto;
+      display: block; margin: 10px auto; border-radius: 4px;
+    }
   </style>
 </head>
 <body>
+  <div class="app">
+    <main class="pane" id="drop-zone">
+      <div class="header-row">
+        <h1 data-i18n="title">文件清洗工具</h1>
+        <div class="header-actions">
+          <button class="btn-header" id="btn-github" data-i18n="github">GitHub</button>
+          <button class="btn-header" id="btn-about">?</button>
+          <button class="btn-header" id="btn-lang" style="display:none">EN</button>
+        </div>
+      </div>
+      <div class="status-row">
+        <span id="progress-label"></span>
+        <span id="file-count"></span>
+        <span id="notice" style="display:none"></span>
+      </div>
+      <div class="list-card">
+        <div class="empty" id="empty-state">
+          <p class="big" data-i18n="dropZoneText">📂 將文件拖放至此</p>
+          <p class="hint" data-i18n="dropZoneHint">或按下方按鈕選擇檔案，也可以拖放整個資料夾</p>
+        </div>
+        <ul id="file-list"></ul>
+        <div class="input-strip">
+          <span id="drop-more" data-i18n="dropMore">拖放檔案或資料夾到這裡，或</span>
+          <button class="btn-primary" id="btn-pick" data-i18n="pickFiles">選擇檔案</button>
+          <button class="btn-secondary" id="btn-clear" style="display:none" data-i18n="clearFiles">清除選擇</button>
+        </div>
+      </div>
+    </main>
 
-  <div class="header-row">
-    <h1 data-i18n="title">文件清洗工具</h1>
-    <div class="header-actions">
-      <button class="btn-header" id="btn-github" data-i18n="github">GitHub</button>
-      <button class="btn-header" id="btn-about">?</button>
-      <button class="btn-header" id="btn-lang" style="display:none">EN</button>
-    </div>
+    <aside class="sidebar">
+      <div class="group">
+        <span class="grp-title" data-i18n="formatLabel">輸出格式</span>
+        <div class="seg">
+          <label><input type="radio" name="format" value="md" checked><span data-i18n="formatMd">Markdown</span></label>
+          <label><input type="radio" name="format" value="epub"><span data-i18n="formatEpub">EPUB</span></label>
+          <label><input type="radio" name="format" value="both"><span data-i18n="formatBoth">兩者</span></label>
+          <label><input type="radio" name="format" value="vertical"><span data-i18n="formatVertical">直排小說</span></label>
+        </div>
+      </div>
+      <div class="group">
+        <label class="grp-title" for="sel-zh" data-i18n="zhLabel">中文轉換</label>
+        <select id="sel-zh">
+          <option value="none" data-i18n="zhNone">不轉換</option>
+          <option value="s2t" data-i18n="zhS2t">簡體轉繁體</option>
+          <option value="s2twp" data-i18n="zhS2twp">簡體轉繁體（台灣用語）</option>
+          <option value="t2s" data-i18n="zhT2s">繁體轉簡體</option>
+        </select>
+      </div>
+      <div class="group">
+        <label class="grp-title" for="sel-output" data-i18n="outputLabel">輸出位置</label>
+        <select id="sel-output">
+          <option value="sibling" data-i18n="outputSibling">同資料夾</option>
+          <option value="desktop" data-i18n="outputDesktop">桌面</option>
+          <option value="custom" data-i18n="outputCustom">選擇資料夾…</option>
+        </select>
+        <div id="custom-dir-row" style="display:none">
+          <span id="custom-dir-path"></span>
+          <button type="button" class="btn-link" id="btn-change-folder" data-i18n="changeFolder">變更…</button>
+        </div>
+      </div>
+      <div class="group" id="keep-images-row">
+        <span class="grp-title">EPUB</span>
+        <label class="toggle">
+          <input type="checkbox" id="opt-keep-images" checked><span class="sw"></span>
+          <span data-i18n="keepImages">保留 EPUB 封面與插圖</span>
+        </label>
+        <span id="keep-images-hint" data-i18n="keepImagesHint">只影響 EPUB 檔</span>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn-convert" id="btn-convert" disabled>轉換</button>
+    </aside>
   </div>
-
-  <div class="card">
-    <div class="drop-zone" id="drop-zone">
-      <p data-i18n="dropZoneText">📂 將文件拖放至此</p>
-      <p class="hint" data-i18n="dropZoneHint">或使用下方按鈕選擇</p>
-    </div>
-    <div class="row">
-      <button class="btn-primary" id="btn-pick" data-i18n="pickFiles">選擇檔案</button>
-      <button class="btn-secondary" id="btn-clear" style="display:none" data-i18n="clearFiles">清除選擇</button>
-    </div>
-    <ul id="file-list"></ul>
-    <div id="file-count"></div>
-    <div id="notice" style="display:none;margin-top:6px;font-size:12px;color:#b8860b"></div>
-  </div>
-
-  <div class="card">
-    <div class="output-mode">
-      <span data-i18n="outputLabel">輸出位置：</span>
-      <label><input type="radio" name="mode" value="sibling" checked> <span data-i18n="outputSibling">同資料夾</span></label>
-      <label><input type="radio" name="mode" value="desktop"> <span data-i18n="outputDesktop">桌面</span></label>
-      <label><input type="radio" name="mode" value="custom"> <span data-i18n="outputCustom">選擇資料夾…</span></label>
-    </div>
-    <div id="custom-dir-row" style="display:none;margin-top:6px;font-size:12px;color:#636366">
-      <span id="custom-dir-path" style="word-break:break-all"></span>
-      <button type="button" id="btn-change-folder" data-i18n="changeFolder" style="margin-left:6px;background:none;border:none;color:#007aff;cursor:pointer;font-size:12px;padding:0;text-decoration:underline">變更…</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="output-mode">
-      <span data-i18n="formatLabel">輸出格式：</span>
-      <label><input type="radio" name="format" value="md" checked> <span data-i18n="formatMd">Markdown (.md)</span></label>
-      <label><input type="radio" name="format" value="epub"> <span data-i18n="formatEpub">EPUB 電子書 (.epub)</span></label>
-      <label><input type="radio" name="format" value="both"> <span data-i18n="formatBoth">雙格式 (.md + .epub)</span></label>
-      <label><input type="radio" name="format" value="vertical"> <span data-i18n="formatVertical">直排小說 EPUB (.epub)</span></label>
-    </div>
-    <div class="output-mode" style="margin-top:12px">
-      <span data-i18n="zhLabel">中文：</span>
-      <label><input type="radio" name="zh" value="none" checked> <span data-i18n="zhNone">不轉換</span></label>
-      <label><input type="radio" name="zh" value="s2t"> <span data-i18n="zhS2t">簡體轉繁體</span></label>
-      <label><input type="radio" name="zh" value="t2s"> <span data-i18n="zhT2s">繁體轉簡體</span></label>
-    </div>
-    <div id="tw-phrases-row" class="output-mode" style="display:none;margin-top:6px;padding-left:2em">
-      <label><input type="checkbox" id="opt-tw-phrases"> <span data-i18n="optTwPhrases">改用台灣用語</span></label>
-    </div>
-  </div>
-
-  <div class="card">
-    <div id="progress-label"></div>
-    <ul id="results"></ul>
-  </div>
-
-  <button class="btn-convert" id="btn-convert" disabled data-i18n="convert">轉換</button>
 
   <!-- About overlay (D4: in-page, no extra window) -->
   <div id="about-overlay">
@@ -293,29 +379,40 @@ _HTML = """<!DOCTYPE html>
         title:        '文件清洗工具',
         github:       'GitHub',
         dropZoneText: '📂 將文件拖放至此',
-        dropZoneHint: '或使用下方按鈕選擇',
+        dropZoneHint: '或按下方按鈕選擇檔案，也可以拖放整個資料夾',
+        dropMore:     '拖放檔案或資料夾到這裡，或',
         pickFiles:    '選擇檔案',
         clearFiles:   '清除選擇',
-        outputLabel:  '輸出位置：',
+        removeFile:   '移除',
+        outputLabel:  '輸出位置',
         outputSibling:'同資料夾',
         outputDesktop:'桌面',
         outputCustom: '選擇資料夾…',
         changeFolder: '變更…',
-        formatLabel:  '輸出格式：',
-        formatMd:     'Markdown (.md)',
-        formatEpub:   'EPUB 電子書 (.epub)',
-        formatBoth:   '雙格式 (.md + .epub)',
-        formatVertical:'直排小說 EPUB (.epub)',
-        zhLabel:      '中文：',
+        formatLabel:  '輸出格式',
+        formatMd:     'Markdown',
+        formatEpub:   'EPUB',
+        formatBoth:   '兩者',
+        formatVertical:'直排小說',
+        zhLabel:      '中文轉換',
         zhNone:       '不轉換',
         zhS2t:        '簡體轉繁體',
+        zhS2twp:      '簡體轉繁體（台灣用語）',
         zhT2s:        '繁體轉簡體',
-        optTwPhrases: '改用台灣用語',
+        keepImages:   '保留 EPUB 封面與插圖',
+        keepImagesHint:'只影響 EPUB 檔',
         convert:      '轉換',
+        convertN:     '轉換 {n} 個檔案',
         revealInFinder:'在 Finder 顯示',
         preview:      '預覽',
         preparing:    '準備中…',
         done:         '完成',
+        stQueued:     '等待中',
+        stRunning:    '轉換中…',
+        stOk:         '完成',
+        stSkipped:    '略過',
+        stError:      '失敗',
+        stNotRun:     '未處理',
         aboutDesc:    '日常文件轉 Markdown · 中文友好 · 表格保留 · 16 種格式',
         aboutVersion: '版本',
         aboutLicense: '授權',
@@ -326,29 +423,40 @@ _HTML = """<!DOCTYPE html>
         title:        'Doc Cleaner',
         github:       'GitHub',
         dropZoneText: '📂 Drop files here',
-        dropZoneHint: 'or use the button below',
+        dropZoneHint: 'or use the button below; folders work too',
+        dropMore:     'Drop files or folders here, or',
         pickFiles:    'Choose Files',
         clearFiles:   'Clear',
-        outputLabel:  'Output:',
+        removeFile:   'Remove',
+        outputLabel:  'Output',
         outputSibling:'Same folder',
         outputDesktop:'Desktop',
         outputCustom: 'Choose folder…',
         changeFolder: 'Change…',
-        formatLabel:  'Format:',
-        formatMd:     'Markdown (.md)',
-        formatEpub:   'EPUB E-book (.epub)',
-        formatBoth:   'Both (.md + .epub)',
-        formatVertical:'Vertical Chinese novel EPUB (.epub)',
-        zhLabel:      'Chinese:',
+        formatLabel:  'Format',
+        formatMd:     'Markdown',
+        formatEpub:   'EPUB',
+        formatBoth:   'Both',
+        formatVertical:'Vertical novel',
+        zhLabel:      'Chinese',
         zhNone:       'No conversion',
         zhS2t:        'Simplified → Traditional',
+        zhS2twp:      'Simplified → Traditional (Taiwan)',
         zhT2s:        'Traditional → Simplified',
-        optTwPhrases: 'Use Taiwan wording',
+        keepImages:   'Keep EPUB cover and illustrations',
+        keepImagesHint:'Applies to EPUB files only',
         convert:      'Convert',
+        convertN:     'Convert {n} file(s)',
         revealInFinder:'Show in Finder',
         preview:      'Preview',
         preparing:    'Preparing…',
         done:         'Done',
+        stQueued:     'Waiting',
+        stRunning:    'Converting…',
+        stOk:         'Done',
+        stSkipped:    'Skipped',
+        stError:      'Failed',
+        stNotRun:     'Not processed',
         aboutDesc:    'Everyday documents → Markdown · CJK-friendly · tables preserved · 16 formats',
         aboutVersion: 'Version',
         aboutLicense: 'License',
@@ -360,6 +468,12 @@ _HTML = """<!DOCTYPE html>
     var _lang = 'zh';
     var selectedPaths = [];
     var customDir = null;   // remembered custom output folder (D2)
+    // Per-row state, parallel to selectedPaths (D2):
+    // idle | queued | running | ok | skipped | error (+ result, or notRun)
+    var rows = [];
+    var batch = null;       // copy of selectedPaths sent to the converter
+    var cursor = 0;         // index in batch of the result expected next
+    var busy = false;
 
     // ── render / setLang (D2) ──────────────────────────────────────────────
     function setLang(code) {
@@ -377,6 +491,7 @@ _HTML = """<!DOCTYPE html>
     // ── init — called from Python after page loads ──────────────────────────
     function init(langCode, showLangToggle) {
       setLang(langCode);
+      renderFiles();
       if (showLangToggle) {
         document.getElementById('btn-lang').style.display = '';
       }
@@ -389,20 +504,15 @@ _HTML = """<!DOCTYPE html>
         if (!prefs) return;
         customDir = prefs.custom_output_dir || null;
         var mode = prefs.output_mode || 'sibling';
-        var radio = document.querySelector('input[name=mode][value=' + mode + ']');
-        if (radio) radio.checked = true;
+        document.getElementById('sel-output').value = mode;
         showCustomDir();
-        document.getElementById('custom-dir-row').style.display =
-          (mode === 'custom') ? '' : 'none';
 
         var fmt = prefs.output_format || 'md';
         var fmtRadio = document.querySelector('input[name=format][value=' + fmt + ']');
         if (fmtRadio) fmtRadio.checked = true;
-        var zh = prefs.zh_convert || 'none';
-        var zhRadio = document.querySelector('input[name=zh][value=' + zh + ']');
-        if (zhRadio) zhRadio.checked = true;
-        document.getElementById('opt-tw-phrases').checked = prefs.tw_phrases === true;
-        syncTwPhrases();
+        var zhChoice = (prefs.zh_convert === 's2t' && prefs.tw_phrases === true) ? 's2twp' : (prefs.zh_convert || 'none');
+        document.getElementById('sel-zh').value = zhChoice;
+        document.getElementById('opt-keep-images').checked = prefs.keep_images !== false;
       });
     }
 
@@ -410,20 +520,21 @@ _HTML = """<!DOCTYPE html>
     function showCustomDir() {
       var el = document.getElementById('custom-dir-path');
       if (el) el.textContent = customDir || '';
+      document.getElementById('custom-dir-row').style.display =
+        (document.getElementById('sel-output').value === 'custom' && customDir) ? '' : 'none';
     }
 
     function chooseOutputFolder() {
       pywebview.api.pick_output_folder().then(function(dir) {
         if (dir) {
           customDir = dir;
-          showCustomDir();
-          document.getElementById('custom-dir-row').style.display = '';
+          document.getElementById('sel-output').value = 'custom';
         } else if (!customDir) {
           // Cancelled with no prior folder → revert to sibling
-          document.querySelector('input[name=mode][value=sibling]').checked = true;
-          document.getElementById('custom-dir-row').style.display = 'none';
+          document.getElementById('sel-output').value = 'sibling';
           pywebview.api.set_output_mode('sibling');
         }
+        showCustomDir();
       });
     }
 
@@ -442,41 +553,160 @@ _HTML = """<!DOCTYPE html>
       el.style.display = msg ? '' : 'none';
     }
 
-    // ── file selection ─────────────────────────────────────────────────────
+    // ── file list (D2): one row per file, its result shown in place ────────
+    var EXT_KIND = {
+      pdf: 'pdf', docx: 'doc', doc: 'doc', pages: 'doc', txt: 'other', md: 'other',
+      epub: 'epub', xlsx: 'sheet', xls: 'sheet', csv: 'sheet', numbers: 'sheet',
+      pptx: 'slide', ppt: 'slide', key: 'slide'
+    };
+
+    function baseName(p) { return p.split(/[\\\\/]/).pop(); }
+
+    function hasEpub() {
+      return selectedPaths.some(function(p) { return /\\.epub$/i.test(p); });
+    }
+
+    // Any change to the list drops the previous batch's outcome.
+    function resetRows() {
+      rows = selectedPaths.map(function() { return { st: 'idle' }; });
+      document.getElementById('progress-label').textContent = '';
+    }
+
+    function addPaths(paths) {
+      paths.forEach(function(p) {
+        if (selectedPaths.indexOf(p) === -1) selectedPaths.push(p);
+      });
+      resetRows();
+      renderFiles();
+    }
+
+    function statusText(row) {
+      var S = STRINGS[_lang];
+      if (row.st === 'queued') return S.stQueued;
+      if (row.st === 'running') return S.stRunning;
+      if (row.st === 'ok') return '✓ ' + S.stOk;
+      if (row.st === 'skipped') return '⚠ ' + S.stSkipped;
+      if (row.st === 'error') return '✗ ' + (row.notRun ? S.stNotRun : S.stError);
+      return '';
+    }
+
+    // Preview / reveal buttons for a finished row.
+    function addResultActions(li, result) {
+      var ok = result.status === 'ok';
+      if (ok && result.preview) {
+        // Only Markdown outputs are previewable — epub-only results carry
+        // preview=null and get no preview button.
+        var pv = document.createElement('button');
+        pv.className = 'btn-reveal';
+        pv.textContent = STRINGS[_lang].preview;
+        pv.dataset.path = result.preview;
+        pv.addEventListener('click', function() {
+          openPreview(this.dataset.path);
+        });
+        li.appendChild(pv);
+      }
+      if (ok && result.output) {
+        var btn = document.createElement('button');
+        btn.className = 'btn-reveal';
+        btn.textContent = STRINGS[_lang].revealInFinder;
+        btn.dataset.path = result.output;
+        btn.addEventListener('click', function() {
+          pywebview.api.reveal_in_finder(this.dataset.path);
+        });
+        li.appendChild(btn);
+      }
+    }
+
     function renderFiles() {
-      var list  = document.getElementById('file-list');
-      var count = document.getElementById('file-count');
+      var list = document.getElementById('file-list');
+      var n = selectedPaths.length;
       list.innerHTML = '';
-      selectedPaths.forEach(function(p) {
+      selectedPaths.forEach(function(p, i) {
+        var row = rows[i] || { st: 'idle' };
         var li = document.createElement('li');
-        li.title = p;
-        li.textContent = p.split('/').pop();
+        var name = baseName(p);
+        var ext = (name.indexOf('.') > 0) ? name.split('.').pop().toLowerCase() : '';
+        var tag = document.createElement('span');
+        tag.className = 'ext ext-' + (EXT_KIND[ext] || 'other');
+        tag.textContent = (ext || '?').toUpperCase();
+        li.appendChild(tag);
+
+        var info = document.createElement('div');
+        info.className = 'file-info';
+        var fn = document.createElement('div');
+        fn.className = 'file-name';
+        fn.textContent = name;
+        fn.title = p;
+        info.appendChild(fn);
+        if ((row.st === 'error' || row.st === 'skipped') && row.result && row.result.error) {
+          var err = document.createElement('div');
+          err.className = 'file-err';
+          err.textContent = row.result.error;
+          info.appendChild(err);
+        }
+        li.appendChild(info);
+
+        if (row.st === 'idle') {
+          var rm = document.createElement('button');
+          rm.className = 'btn-remove';
+          rm.textContent = '×';
+          rm.title = STRINGS[_lang].removeFile;
+          rm.disabled = busy;
+          rm.addEventListener('click', function() {
+            if (busy) return;
+            selectedPaths.splice(i, 1);
+            resetRows();
+            renderFiles();
+          });
+          li.appendChild(rm);
+        } else {
+          var st = document.createElement('span');
+          st.className = 'st st-' + row.st;
+          st.textContent = statusText(row);
+          li.appendChild(st);
+          if (row.st === 'ok' && row.result) addResultActions(li, row.result);
+        }
         list.appendChild(li);
       });
-      var n = selectedPaths.length;
-      count.textContent = n > 0
+
+      document.getElementById('empty-state').style.display = n ? 'none' : '';
+      list.style.display = n ? '' : 'none';
+      document.getElementById('drop-more').style.display = n ? '' : 'none';
+      document.getElementById('btn-clear').style.display = n ? '' : 'none';
+      document.getElementById('file-count').textContent = n > 0
         ? (_lang === 'zh' ? '已選 ' + n + ' 個檔案' : n + ' file(s) selected')
         : '';
-      document.getElementById('btn-clear').style.display = n > 0 ? '' : 'none';
-      document.getElementById('btn-convert').disabled = n === 0;
+      var conv = document.getElementById('btn-convert');
+      conv.textContent = n ? STRINGS[_lang].convertN.replace('{n}', n) : STRINGS[_lang].convert;
+      conv.disabled = busy || n === 0;
+      // D5: the picture switch stays usable, dimmed when no EPUB is listed
+      document.getElementById('keep-images-row').classList.toggle('dim', !hasEpub());
+    }
+
+    // While a batch runs, the list and every setting are locked (D2).
+    function setBusy(b) {
+      busy = b;
+      document.getElementById('btn-pick').disabled = b;
+      document.getElementById('btn-clear').disabled = b;
+      document.getElementById('btn-change-folder').disabled = b;
+      document.querySelectorAll('.sidebar input, .sidebar select').forEach(function(el) {
+        el.disabled = b;
+      });
+      renderFiles();
     }
 
     document.getElementById('btn-pick').addEventListener('click', function() {
       pywebview.api.pick_files().then(function(paths) {
-        if (paths && paths.length) {
-          paths.forEach(function(p) {
-            if (selectedPaths.indexOf(p) === -1) selectedPaths.push(p);
-          });
-          renderFiles();
-        }
+        if (paths && paths.length && !busy) addPaths(paths);
       });
     });
 
     document.getElementById('btn-clear').addEventListener('click', function() {
+      if (busy) return;
       selectedPaths = [];
+      resetRows();
+      onNotice('');
       renderFiles();
-      document.getElementById('results').innerHTML = '';
-      document.getElementById('progress-label').textContent = '';
     });
 
     // ── drag-and-drop ──────────────────────────────────────────────────────
@@ -510,27 +740,16 @@ _HTML = """<!DOCTYPE html>
       });
     });
 
-    // ── output mode change (D2: persist + custom folder picker) ─────────────
-    document.querySelectorAll('input[name=mode]').forEach(function(r) {
-      r.addEventListener('change', function() {
-        var mode = this.value;
-        document.getElementById('custom-dir-row').style.display =
-          (mode === 'custom') ? '' : 'none';
-        if (mode === 'custom' && !customDir) {
-          chooseOutputFolder();
-        } else {
-          pywebview.api.set_output_mode(mode);
-        }
-      });
+    // ── settings (D3–D5) ─────────────────────────────────────────────────
+    document.getElementById('sel-output').addEventListener('change', function() {
+      var mode = this.value;
+      showCustomDir();
+      if (mode === 'custom' && !customDir) {
+        chooseOutputFolder();
+      } else {
+        pywebview.api.set_output_mode(mode);
+      }
     });
-
-    // Chinese conversion: "Taiwan wording" only applies to Simplified → Traditional,
-    // so it is shown only then (a greyed-out tick would leave the output unclear).
-    function syncTwPhrases() {
-      var checked = document.querySelector('input[name=zh]:checked');
-      document.getElementById('tw-phrases-row').style.display =
-        (checked && checked.value === 's2t') ? '' : 'none';
-    }
 
     document.querySelectorAll('input[name=format]').forEach(function(r) {
       r.addEventListener('change', function() {
@@ -538,15 +757,12 @@ _HTML = """<!DOCTYPE html>
       });
     });
 
-    document.querySelectorAll('input[name=zh]').forEach(function(r) {
-      r.addEventListener('change', function() {
-        pywebview.api.set_zh_convert(this.value);
-        syncTwPhrases();
-      });
+    document.getElementById('sel-zh').addEventListener('change', function() {
+      pywebview.api.set_zh_choice(this.value);
     });
 
-    document.getElementById('opt-tw-phrases').addEventListener('change', function() {
-      pywebview.api.set_tw_phrases(this.checked);
+    document.getElementById('opt-keep-images').addEventListener('change', function() {
+      pywebview.api.set_keep_images(this.checked);
     });
 
     // "變更…" — re-open the folder picker to change an already-chosen folder.
@@ -556,13 +772,15 @@ _HTML = """<!DOCTYPE html>
 
     // ── convert ────────────────────────────────────────────────────────────
     document.getElementById('btn-convert').addEventListener('click', function() {
-      var mode = document.querySelector('input[name=mode]:checked').value;
+      if (busy || !selectedPaths.length) return;
+      var mode = document.getElementById('sel-output').value;
       var format = document.querySelector('input[name=format]:checked').value;
-      document.getElementById('results').innerHTML = '';
+      batch = selectedPaths.slice();
+      cursor = 0;
+      rows = batch.map(function() { return { st: 'queued' }; });
       document.getElementById('progress-label').textContent = STRINGS[_lang].preparing;
-      document.getElementById('btn-convert').disabled = true;
-      document.getElementById('btn-pick').disabled = true;
-      pywebview.api.convert(selectedPaths, mode, (mode === 'custom') ? customDir : null, format);
+      setBusy(true);
+      pywebview.api.convert(batch, mode, (mode === 'custom') ? customDir : null, format);
     });
 
     // ── GitHub header button (D5) ──────────────────────────────────────────
@@ -575,7 +793,7 @@ _HTML = """<!DOCTYPE html>
       var newLang = (_lang === 'zh' ? 'en' : 'zh');
       setLang(newLang);
       pywebview.api.set_lang(newLang);   // persist the manual choice
-      renderFiles(); // refresh count text
+      renderFiles(); // refresh row and count text
     });
 
     // ── About overlay (D4) ────────────────────────────────────────────────
@@ -594,48 +812,25 @@ _HTML = """<!DOCTYPE html>
     });
 
     // ── Python-called callbacks ────────────────────────────────────────────
+    // Results arrive in batch order, so they are matched to rows by position,
+    // never by path (the converter reports resolved paths).
     function onProgress(current, total) {
       document.getElementById('progress-label').textContent = _lang === 'zh'
         ? '第 ' + current + '／共 ' + total + ' 個'
         : current + ' / ' + total;
+      if (batch && current - 1 < batch.length) {
+        cursor = current - 1;
+        rows[cursor].st = 'running';
+        renderFiles();
+      }
     }
 
     function onResult(result) {
-      var ul = document.getElementById('results');
-      var li = document.createElement('li');
-      var ok = result.status === 'ok';
-      // Three-way: skipped (no extractable content + actionable hint) is not a
-      // failure — show ⚠️, distinct from a real ❌ error.
-      var icon = ok ? '✅' : (result.status === 'skipped' ? '⚠️' : '❌');
-      li.innerHTML =
-        '<span class="icon">' + icon + '</span>' +
-        '<div class="file-info">' +
-          '<div class="file-name">' + escHtml(result.file) + '</div>' +
-          (result.error ? '<div class="file-err">' + escHtml(result.error) + '</div>' : '') +
-        '</div>';
-      if (ok && result.preview) {
-        // Only Markdown outputs are previewable — epub-only results carry
-        // preview=null and get no preview button.
-        var pv = document.createElement('button');
-        pv.className = 'btn-reveal';
-        pv.textContent = STRINGS[_lang].preview;
-        pv.dataset.path = result.preview;
-        pv.addEventListener('click', function() {
-          openPreview(this.dataset.path);
-        });
-        li.appendChild(pv);
-      }
-      if (ok && result.output) {
-        var btn = document.createElement('button');
-        btn.className = 'btn-reveal';
-        btn.textContent = STRINGS[_lang].revealInFinder;
-        btn.dataset.path = result.output;
-        btn.addEventListener('click', function() {
-          pywebview.api.reveal_in_finder(this.dataset.path);
-        });
-        li.appendChild(btn);
-      }
-      ul.appendChild(li);
+      if (!batch || cursor >= batch.length) return;  // stray result: never write a wrong row
+      var st = result.status === 'ok' ? 'ok' : (result.status === 'skipped' ? 'skipped' : 'error');
+      rows[cursor] = { st: st, result: result };
+      cursor += 1;
+      renderFiles();
     }
 
     // ── Markdown preview overlay ───────────────────────────────────────────
@@ -658,15 +853,17 @@ _HTML = """<!DOCTYPE html>
 
     function onComplete() {
       document.getElementById('progress-label').textContent = STRINGS[_lang].done;
-      document.getElementById('btn-convert').disabled = false;
-      document.getElementById('btn-pick').disabled = false;
+      // A batch that stopped early leaves rows it never reached.
+      rows.forEach(function(row) {
+        if (row.st === 'queued' || row.st === 'running') { row.st = 'error'; row.notRun = true; }
+      });
+      batch = null;
+      setBusy(false);
     }
 
     function onDropPaths(paths) {
-      paths.forEach(function(p) {
-        if (selectedPaths.indexOf(p) === -1) selectedPaths.push(p);
-      });
-      renderFiles();
+      if (busy) { renderFiles(); return; }  // no list changes mid-batch
+      addPaths(paths);
     }
 
     function escHtml(s) {
@@ -677,6 +874,57 @@ _HTML = """<!DOCTYPE html>
   </script>
 </body>
 </html>"""
+
+
+# Preview pictures: one picture at most this big, and all pictures of one
+# preview together at most this much, before base64.
+_PREVIEW_PICTURE_MAX = 10_000_000
+_PREVIEW_PICTURES_TOTAL = 40_000_000
+
+
+def _picture_loader(md_dir):
+    """Return a loader for mdpreview.render: path -> data URI or None.
+
+    Shows only a regular raster picture file (JPEG/PNG/GIF/WebP by its bytes)
+    that sits inside the .md file's own folder, within the size caps. A web
+    address or file: URL never resolves inside the folder, so it fails the
+    same checks. Every error means "no picture", never a broken preview."""
+    base = os.path.realpath(md_dir)
+    loaded = [0]
+
+    def load(path):
+        try:
+            if os.path.isabs(path):
+                return None
+            real = os.path.realpath(os.path.join(base, path))
+            if os.path.commonpath([base, real]) != base:
+                return None
+            st = os.stat(real)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > _PREVIEW_PICTURE_MAX:
+                return None
+            if loaded[0] + st.st_size > _PREVIEW_PICTURES_TOTAL:
+                return None
+            with open(real, "rb") as fh:
+                data = fh.read(_PREVIEW_PICTURE_MAX + 1)
+            ext = _images.sniff_ext(data)
+            if ext is None or len(data) > _PREVIEW_PICTURE_MAX:
+                return None
+            loaded[0] += len(data)
+            return f"data:{_images.MEDIA_TYPES[ext]};base64,{base64.b64encode(data).decode('ascii')}"
+        except (OSError, ValueError):
+            return None
+
+    return load
+
+
+# The sidebar's four Chinese conversion choices, stored as (zh_convert, tw_phrases)
+# so preferences written by earlier versions keep working.
+_ZH_CHOICES = {
+    "none": ("none", False),
+    "s2t": ("s2t", False),
+    "s2twp": ("s2t", True),
+    "t2s": ("t2s", False),
+}
 
 
 def _zh_mode(choice, tw_phrases):
@@ -712,6 +960,7 @@ class Api:
             "output_format": self._settings.get("output_format", "md"),
             "zh_convert": self._settings.get("zh_convert", "none"),
             "tw_phrases": self._settings.get("tw_phrases", False),
+            "keep_images": self._settings.get("keep_images", True),
         }
 
     def set_output_mode(self, mode):
@@ -724,20 +973,22 @@ class Api:
         self._settings["output_format"] = format_val
         settings.save(self._settings)
 
-    def set_zh_convert(self, value):
-        """Persist the Chinese conversion choice ('none', 's2t', 't2s').
-        Other values are ignored (bridge inputs are untrusted)."""
-        if not settings._valid("zh_convert", value):
+    def set_zh_choice(self, choice):
+        """Persist the Chinese conversion choice: 'none', 's2t', 's2twp'
+        (Simplified → Traditional with Taiwan wording) or 't2s'. Stored as the
+        zh_convert + tw_phrases pair, in one save. Other values are ignored
+        (bridge inputs are untrusted)."""
+        if not isinstance(choice, str) or choice not in _ZH_CHOICES:
             return
-        self._settings["zh_convert"] = value
+        self._settings["zh_convert"], self._settings["tw_phrases"] = _ZH_CHOICES[choice]
         settings.save(self._settings)
 
-    def set_tw_phrases(self, enabled):
-        """Persist "use Taiwan wording" for Simplified → Traditional.
+    def set_keep_images(self, enabled):
+        """Persist "keep the cover and illustrations of an EPUB".
         Non-bool values are ignored (bridge inputs are untrusted)."""
         if not isinstance(enabled, bool):
             return
-        self._settings["tw_phrases"] = enabled
+        self._settings["keep_images"] = enabled
         settings.save(self._settings)
 
     def set_lang(self, code):
@@ -831,35 +1082,49 @@ class Api:
         Resolves symlinks before processing (mirrors CLI's security policy).
         """
         total = len(paths)
-        config, ai_backend, prompt = _core._build_env(ai="none")
-        # Chinese conversion reaches process_file through config; its
-        # signature stays as it is.
-        config.setdefault("output", {})["zh_convert"] = _zh_mode(
-            self._settings.get("zh_convert"), self._settings.get("tw_phrases"))
-        desktop = str(Path.home() / "Desktop")
+        try:
+            config, ai_backend, prompt = _core._build_env(ai="none")
+            # Chinese conversion and the EPUB picture switch reach process_file
+            # through config; its signature stays as it is.
+            out_cfg = config.setdefault("output", {})
+            out_cfg["zh_convert"] = _zh_mode(
+                self._settings.get("zh_convert"), self._settings.get("tw_phrases"))
+            out_cfg["keep_images"] = self._settings.get("keep_images", True) is True
+            desktop = str(Path.home() / "Desktop")
 
-        # D2: custom output dir; if it's gone, fall back to sibling + notify once.
-        if output_mode == "custom" and not (custom_dir and os.path.isdir(custom_dir)):
-            output_mode = "sibling"
+            # D2: custom output dir; if it's gone, fall back to sibling + notify once.
+            if output_mode == "custom" and not (custom_dir and os.path.isdir(custom_dir)):
+                output_mode = "sibling"
+                if self._window:
+                    self._window.evaluate_js("onNotice('fallbackSibling')")
+
+            def _resolver(path):
+                if output_mode == "desktop":
+                    return desktop
+                if output_mode == "custom" and custom_dir:  # custom_dir validated above
+                    return custom_dir
+                return str(Path(path).parent)  # sibling, and defensive fallback
+
+            for i, path in enumerate(paths):
+                self._window.evaluate_js(f"onProgress({i + 1}, {total})")
+                try:
+                    path = str(Path(path).resolve())
+                    result = _core._run_one(path, ai_backend, prompt, config, _resolver(path),
+                                            output_format=output_format)
+                except Exception as e:  # one broken file must not stop the batch
+                    logger.exception("conversion failed: %s", path)
+                    result = {"file": Path(path).name, "input": path, "output": None,
+                              "preview": None, "status": "error", "error": str(e)}
+                self._window.evaluate_js(
+                    f"onResult({json.dumps(result, ensure_ascii=False)})"
+                )
+        finally:
+            # The front-end locks its controls during a batch; always unlock.
             if self._window:
-                self._window.evaluate_js("onNotice('fallbackSibling')")
-
-        def _resolver(path):
-            if output_mode == "desktop":
-                return desktop
-            if output_mode == "custom" and custom_dir:  # custom_dir validated above
-                return custom_dir
-            return str(Path(path).parent)  # sibling, and defensive fallback
-
-        for i, path in enumerate(paths):
-            path = str(Path(path).resolve())
-            self._window.evaluate_js(f"onProgress({i + 1}, {total})")
-            result = _core._run_one(path, ai_backend, prompt, config, _resolver(path), output_format=output_format)
-            self._window.evaluate_js(
-                f"onResult({json.dumps(result, ensure_ascii=False)})"
-            )
-
-        self._window.evaluate_js("onComplete()")
+                try:
+                    self._window.evaluate_js("onComplete()")
+                except Exception:
+                    pass
 
     def get_dropped_paths(self):
         """Return supported file paths from a drop event (D3).
@@ -919,9 +1184,27 @@ class Api:
                 return _PREVIEW_ERROR_HTML
             with open(real, "r", encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
-            return mdpreview.render(text)
+            return mdpreview.render(text, image_loader=_picture_loader(os.path.dirname(real)))
         except Exception:
             return _PREVIEW_ERROR_HTML
+
+
+def _quiet_mupdf_at_exit():
+    """Stop MuPDF from calling back into Python when the app quits.
+
+    PyMuPDF hands MuPDF's warnings to Python through callbacks. Warnings still
+    pending at exit are flushed from a C++ destructor; PyMuPDF clears them in a
+    Python atexit hook first, but Cmd+Q ends the app through AppKit's C exit(),
+    which never runs Python's atexit, so the flush calls into a torn-down Python
+    and crashes. Without the callbacks MuPDF prints its warnings itself, from C.
+    Nothing here reads PyMuPDF's collected warnings."""
+    try:
+        import pymupdf
+        pymupdf.mupdf.fz_flush_warnings()
+        pymupdf.mupdf.fz_set_warning_callback(None)
+        pymupdf.mupdf.fz_set_error_callback(None)
+    except Exception as e:  # no PyMuPDF, or a build without these calls
+        logger.debug(f"could not unhook MuPDF callbacks: {e}")
 
 
 def main():
@@ -949,9 +1232,9 @@ def main():
         "Doc Cleaner",
         html=_HTML,
         js_api=api,
-        width=600,
-        height=760,
-        min_size=(500, 600),
+        width=880,
+        height=600,
+        min_size=(760, 520),
     )
     api._window = window
 
@@ -961,4 +1244,6 @@ def main():
         f"init('{lang}', {show_lang_toggle_js})"
     )
 
+    if sys.platform == "darwin":  # the crash is in AppKit's quit path
+        _quiet_mupdf_at_exit()
     webview.start(debug=False)

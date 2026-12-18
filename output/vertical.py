@@ -13,9 +13,10 @@ upstream, see output/zhconvert.py) and written as an EPUB 3 with:
 - `page-progression-direction="rtl"` on the spine and `writing-mode:
   vertical-rl` in the stylesheet, so readers that honour either set it
   vertically (Witch Reader needs a CJK language tag plus one of the two);
-- curly quotes mapped to corner brackets; ： ； and short Latin/digit runs set
-  upright in one cell (`text-combine-upright`), longer numbers in fullwidth
-  forms, longer words left sideways (see _upright).
+- curly quotes mapped to corner brackets; ： ； and Latin/digit runs of up to
+  3 characters set upright in one cell (`text-combine-upright`), longer
+  numbers in fullwidth forms, longer words left sideways, and three or more
+  dots as ⋯⋯ (see _upright).
 
 Paragraphs are escaped and wrapped in `<p>` directly. They never go through
 the Markdown renderer: a novel line that starts with `#`, `-` or `1.` is text.
@@ -70,14 +71,21 @@ _QUOTE_MAP = str.maketrans({"“": "「", "”": "」", "‘": "『", "’": "�
 # Latin letters, digits and ASCII marks run sideways in a vertical column (UAX
 # #50 class R), and so do ： and ； (class Tr: a reader without vertical forms,
 # such as Witch Reader, turns them on their side). A short ASCII run is set
-# upright in one cell (tate-chu-yoko). A longer one with a letter in it is a
-# word and keeps running sideways; any other (numbers, marks) goes fullwidth,
-# one upright character per cell. ： and ； get a cell of their own, upright,
-# as Taiwan sets them. Witch Reader combines a run of at most 4 characters
-# whose width fits in 2 em: three digits fit, two letters fit.
+# upright in one cell (tate-chu-yoko): any run of up to 3 characters with a
+# letter or digit in it (NFT, 23%, 1.5), so a run is treated the same whatever
+# it holds. A longer one with a letter in it is a word and keeps running
+# sideways; any other (numbers, marks) goes fullwidth, one upright character
+# per cell. ： and ； get a cell of their own, upright, as Taiwan sets them.
+# Witch Reader combines a run of at most 4 characters whose width fits in
+# 2 em and leaves a wider one sideways itself; Apple Books squeezes any run
+# into the cell. Three or more dots are an ellipsis, set as ⋯⋯ (two cells),
+# not a column of fullwidth full stops.
 _ASCII_RUN_RE = re.compile(r"[!-~]+(?:’[!-~]+)*|[：；]")
-_TCY_MAX_DIGITS = 3
-_TCY_MAX_OTHER = 2
+_TCY_MAX = 3
+_DOTS_RE = re.compile(r"\.{3,}")
+# , ; ! ? at either end of a run belong to the sentence, not to the run: they
+# are set apart, fullwidth, so "FB," is FB in its cell and then ，.
+_EDGE_MARKS_RE = re.compile(r"^([,;!?]*)(.*?)([,;!?]*)$", re.DOTALL)
 _FULLWIDTH = {c: c + 0xFEE0 for c in range(0x21, 0x7F)}
 
 _LEADING_ZEROS_RE = re.compile(r"^第0+(?=\d)")
@@ -343,17 +351,24 @@ def _upright(run):
     """XHTML for one ASCII run (or a lone ： ；) that stands upright."""
     if run in ("：", "；"):
         return _tcy(run)
-    has_alnum = any(c.isalnum() for c in run)
-    if (run.isdigit() and len(run) <= _TCY_MAX_DIGITS) or (has_alnum and len(run) <= _TCY_MAX_OTHER):
+    lead, core, tail = _EDGE_MARKS_RE.match(run).groups()
+    if core and (lead or tail):
+        return _upright_marks(lead) + _upright(core) + _upright_marks(tail)
+    if len(run) <= _TCY_MAX and any(c.isalnum() for c in run):
         return _tcy(run)
     if any(c.isalpha() for c in run):  # a word: sideways, as the reader sets it
         return _xml_escape(run)
-    wide = run.translate(_FULLWIDTH)  # ： and ； come out of this too
+    return _upright_marks(run)  # ： and ； come out of this too
+
+
+def _upright_marks(marks):
+    wide = marks.translate(_FULLWIDTH)
     return "".join(_tcy(c) if c in "：；" else c for c in wide)
 
 
 def _inline(s):
     """Escape a line for XHTML, with Latin, digits, ： and ； set upright."""
+    s = _DOTS_RE.sub("⋯⋯", s)
     out, pos = [], 0
     for m in _ASCII_RUN_RE.finditer(s):
         out.append(_xml_escape(s[pos:m.start()]))

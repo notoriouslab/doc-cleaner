@@ -1,6 +1,9 @@
 """Unit tests for macapp/mdpreview.py — Markdown → safe HTML renderer (D2–D4)."""
 
+import pytest
+
 from macapp import mdpreview
+from macapp.mdpreview import render
 
 
 def r(md):
@@ -181,3 +184,101 @@ class TestEdge:
         # regex backtracking) — the oversized run is escaped, not parsed.
         out = r("[a](" * 60000)  # ~240KB single line, within byte cap
         assert isinstance(out, str) and len(out) > 0
+
+
+# ── pictures (redesign-app-two-pane D6) ─────────────────────────────────────
+
+_PNG_URI = "data:image/png;base64,iVBORw0KGgo="
+
+
+class _Loader:
+    """A fake image_loader that records every path it is asked for."""
+
+    def __init__(self, answer=_PNG_URI):
+        self.answer = answer
+        self.paths = []
+
+    def __call__(self, path):
+        self.paths.append(path)
+        return self.answer
+
+
+class TestImages:
+    def test_valid_data_uri_becomes_img(self):
+        out = render("![封面](book_images/cover.png)", image_loader=_Loader())
+        assert f'<img src="{_PNG_URI}" alt="封面">' in out
+
+    def test_angle_bracket_path_with_ampersand_reaches_loader_raw(self):
+        loader = _Loader()
+        out = render("![](<Q&A book_images/a.png>)", image_loader=loader)
+        assert loader.paths == ["Q&A book_images/a.png"]
+        assert "<img" in out
+
+    @pytest.mark.parametrize("answer", [
+        "javascript:alert(1)",
+        'data:image/png;base64,x" onerror="a',
+        "data:image/svg+xml;base64,PHN2Zz4=",
+        "https://e.com/a.png",
+        None,
+        "",
+    ])
+    def test_anything_but_a_clean_data_uri_shows_alt_only(self, answer):
+        out = render("![alt text](a.png)", image_loader=_Loader(answer))
+        assert "<img" not in out
+        assert "alt text" in out
+        assert "onerror" not in out and "javascript" not in out
+
+    def test_alt_is_escaped(self):
+        out = render('![<script>x</script>"](a.png)', image_loader=_Loader())
+        assert "<script>" not in out
+        assert "&lt;script&gt;" in out
+
+    def test_alt_is_escaped_when_not_loaded(self):
+        out = render("![<b>x</b>](a.png)", image_loader=_Loader(None))
+        assert "<b>" not in out and "&lt;b&gt;" in out
+
+    def test_without_loader_no_img(self):
+        out = render("![alt](a.png)")
+        assert "<img" not in out and "alt" in out
+
+    def test_links_unchanged(self):
+        out = render("[x](https://e.com)", image_loader=_Loader())
+        assert '<a href="https://e.com">x</a>' in out
+
+    def test_picture_inside_a_link(self):
+        out = render("[![a](p.png)](https://e.com)", image_loader=_Loader())
+        assert '<a href="https://e.com"><img' in out
+
+    def test_code_span_is_not_a_picture(self):
+        loader = _Loader()
+        out = render("see `![x](a.png)` here", image_loader=loader)
+        assert loader.paths == []
+        assert "<code>![x](a.png)</code>" in out
+
+    def test_control_char_in_source_does_not_collide(self):
+        out = render("a\x011\x01 ![x](a.png)", image_loader=_Loader())
+        assert out.count("<img") == 1
+        assert "\x01" not in out
+
+    def test_pictures_in_table_cells_and_list_items_reach_loader(self):
+        loader = _Loader()
+        md = "| a | b |\n| --- | --- |\n| ![t](t.png) | x |\n\n- ![l](l.png)\n\n1. ![o](o.png)\n\n> ![q](q.png)\n\n# ![h](h.png)"
+        out = render(md, image_loader=loader)
+        assert loader.paths == ["t.png", "l.png", "o.png", "q.png", "h.png"]
+        assert out.count("<img") == 5
+
+    def test_emphasis_around_a_picture(self):
+        out = render("![x](a.png) _y_", image_loader=_Loader("data:image/png;base64,ab+cd/ef=="))
+        assert "<em>y</em>" in out and 'src="data:image/png;base64,ab+cd/ef=="' in out
+
+
+class TestPlaceholdersNeverReachAnHref:
+    """A picture or code span inside a link URL must not land in href."""
+
+    @pytest.mark.parametrize("md", [
+        "[x](https://e.com/![a](p.png))",
+        "[x](https://e.com/`code`)",
+    ])
+    def test_no_markup_inside_href(self, md):
+        out = render(md, image_loader=_Loader())
+        assert "<a " not in out

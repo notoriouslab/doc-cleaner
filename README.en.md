@@ -22,9 +22,9 @@
 
 <sub>The macOS build is notarized by Apple and opens with a double-click.</sub>
 
-<img src="docs/screenshots/app-main.png" width="560" alt="Doc Cleaner main window: drop zone, output location and output format options">
+<img src="docs/screenshots/app-main.png" width="720" alt="Doc Cleaner main window: the file list on the left; format, Chinese conversion, output location and EPUB picture settings on the right">
 
-<sub>Drop in files or a whole folder, pick the output location and format, hit Convert. Screenshot uses synthetic demo documents</sub>
+<sub>Files on the left, settings on the right, then Convert. Screenshot uses synthetic demo documents</sub>
 
 </div>
 
@@ -39,16 +39,15 @@
 - 🈶 **No garbled Chinese**: Big5, GBK, UTF-16 and other encodings are detected automatically
 - 🔒 **Private**: plain extraction by default, with no API key and no network; when you want AI cleanup, a local Ollama model works too
 
-<img src="docs/screenshots/app-preview.png" width="520" alt="Post-conversion preview: a PDF statement table stays a real table in Markdown">
+<img src="docs/screenshots/app-preview.png" width="720" alt="Post-conversion preview: an EPUB converted to Markdown shows its cover picture">
 
-<sub>Post-conversion preview: the transactions in a PDF statement are still a table after conversion (synthetic statement; merchants and amounts are made up)</sub>
+<sub>Post-conversion preview: an EPUB converted to Markdown keeps its cover and illustrations (synthetic demo book)</sub>
 
 ## How to use
 
-1. Open the app and drop files or a whole folder into the window (or click Choose Files)
-2. Pick where the output goes: next to the source, the Desktop, or a folder of your choice
-3. Pick the format: Markdown, EPUB, both, or vertical Chinese novel EPUB; add Chinese conversion if you need it
-4. Click Convert, then preview the result right in the app
+1. Open the app and drop files or a whole folder onto the list on the left (or click Choose Files)
+2. On the right, pick the format (Markdown, EPUB, both, or vertical novel), Chinese conversion and where the output goes (next to the source, the Desktop, or a folder of your choice). EPUB covers and illustrations are kept unless you switch them off
+3. Click Convert: each file's result shows in the list, and finished ones can be previewed right in the app
 
 Your choices are remembered for next time.
 
