@@ -195,6 +195,7 @@ _HTML = """<!DOCTYPE html>
     .toggle input:focus-visible + .sw { outline: 2px solid #007aff; }
     .toggle input:disabled + .sw { opacity: .5; }
     #keep-images-row.dim { opacity: .55; }
+    #keep-images-row.dim .toggle { cursor: default; }
     #keep-images-hint { font-size: 11px; color: #8e8e93; display: none; }
     #keep-images-row.dim #keep-images-hint { display: block; }
     .spacer { flex: 1; }
@@ -679,8 +680,9 @@ _HTML = """<!DOCTYPE html>
       var conv = document.getElementById('btn-convert');
       conv.textContent = n ? STRINGS[_lang].convertN.replace('{n}', n) : STRINGS[_lang].convert;
       conv.disabled = busy || n === 0;
-      // D5: the picture switch stays usable, dimmed when no EPUB is listed
+      // D5: with no EPUB listed the picture switch is greyed out and locked
       document.getElementById('keep-images-row').classList.toggle('dim', !hasEpub());
+      document.getElementById('opt-keep-images').disabled = busy || !hasEpub();
     }
 
     // While a batch runs, the list and every setting are locked (D2).

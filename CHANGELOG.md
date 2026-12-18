@@ -10,6 +10,8 @@
 
 ### Fixes
 
+- **Some PDFs lost their headings and lists**: opendataloader-pdf also cut out every picture, and a picture it could not cut out (`RasterFormatException`) failed the whole file, which then fell back to plain text. It is now run without picture output, which was never used
+- **PDF text could carry look-alike radicals** (⼤ for 大, ⽉ for 月) from opendataloader-pdf: they read the same but break search and Chinese conversion. They are mapped back to the ideographs they stand for
 - **Large pictures showed as empty frames on the Xteink X4**: Witch Reader decodes PNGs of at most 2048 x 3072 px. Pictures in EPUB and vertical EPUB output are now scaled down to 1600 px on the longer side (PNG, JPEG and WebP keep their format; GIFs are left as they are). The Markdown picture folder keeps the originals
 - **An EPUB converted to "both" beside itself overwrote the source book**: only the `.md` name was checked for a clash, so the new `.epub` replaced the original. Every file a run writes is now checked
 - **One file that crashed the converter stopped the app's batch** and left the window locked; it now shows as failed and the batch goes on

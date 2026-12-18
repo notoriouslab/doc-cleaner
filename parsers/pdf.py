@@ -10,6 +10,7 @@ Supports:
 """
 import os
 import re
+import unicodedata
 import sys
 import shutil
 import logging
@@ -112,9 +113,35 @@ def odl_available():
     return _odl_available_cache
 
 
+# Fonts in many PDFs (Apple Pages exports among them) map common ideographs
+# to the look-alike radical code points: 大 comes out as ⼤ (U+2F24), which
+# reads the same but is a different character, so search and Chinese
+# conversion miss it. PyMuPDF maps them back; ODL does not. Kangxi radicals
+# (U+2F00-2FD5) have an NFKC mapping; the CJK radicals supplement (U+2E80-2EF3)
+# mostly does not, and takes Unicode's Equivalent_Unified_Ideograph instead
+# (EquivalentUnifiedIdeograph-18.0.0.txt), as pairs of radical and ideograph.
+_RADICAL_SUPPLEMENT = (
+    "⺁厂⺂乛⺃乚⺄乙⺅亻⺆冂⺇𠘨⺈刀⺉刂⺊卜⺋㔾⺌小⺍小⺎兀⺏尣⺐尢⺑𡯂⺒巳⺓幺⺔彑⺕𫜹⺖忄⺗心⺘扌⺙攵⺛旡⺜日⺝月⺞歺⺠民"
+    "⺡氵⺢氺⺣灬⺤爫⺥爫⺦丬⺧牛⺨犭⺩王⺪𤴔⺫目⺬示⺭礻⺮𥫗⺯糹⺰纟⺱罓⺲罒⺳㓁⺴冗⺵𦉫⺶羊⺷𦍌⺸𦍋⺹耂⺺肀⺻聿⺼肉⺽𦥑⺾艹"
+    "⺿艹⻀艹⻁虎⻂衤⻃覀⻄西⻅见⻆角⻇𧢲⻈讠⻉贝⻊𧾷⻋车⻌辶⻍辶⻎辶⻏邑⻐钅⻑長⻒镸⻓长⻔门⻕𨸏⻖阝⻗雨⻘青⻙韦⻚页⻛风⻜飞"
+    "⻝食⻞𩙿⻟飠⻠饣⻡𩠐⻢马⻣骨⻤鬼⻥鱼⻦鸟⻧卤⻨麦⻩黄⻪黾⻫斉⻬齐⻭歯⻮齿⻯竜⻰龙⻱龜⻲亀"
+)
+_RADICAL_MAP = {
+    **{cp: unicodedata.normalize("NFKC", chr(cp)) for cp in range(0x2F00, 0x2FD6)},
+    **{ord(_RADICAL_SUPPLEMENT[i]): _RADICAL_SUPPLEMENT[i + 1]
+       for i in range(0, len(_RADICAL_SUPPLEMENT), 2)},
+}
+
+
+def ideographs_for_radicals(text):
+    """Map radical code points to the ideographs they stand for."""
+    return text.translate(_RADICAL_MAP)
+
+
 def clean_odl_output(text):
     """
     Post-process opendataloader-pdf output:
+    - Map radical look-alikes back to ideographs (ideographs_for_radicals)
     - Replace <br> / <br/> / <br /> with a single space
     - Remove ![image N](...) lines
     - Compress 3+ consecutive blank lines to 1
@@ -122,6 +149,7 @@ def clean_odl_output(text):
     """
     # ODL emits <br> inside table cells; downstream Markdown consumers (and
     # the in-app preview) treat them as literal text.
+    text = ideographs_for_radicals(text)
     text = re.sub(r"<br\s*/?>", " ", text)
     # Remove image reference lines
     text = re.sub(r"^!\[image \d+\]\([^)]*\)\s*$", "", text, flags=re.MULTILINE)
@@ -171,7 +199,12 @@ def _run_odl(filepath, out_dir):
     if _odl_system_python is None:
         try:
             from opendataloader_pdf import convert
-            convert(filepath, output_dir=out_dir, format="markdown")
+            try:
+                # No pictures: we drop them anyway, and cutting one out can
+                # crash ODL (RasterFormatException) and lose the whole file.
+                convert(filepath, output_dir=out_dir, format="markdown", image_output="off")
+            except TypeError:  # an ODL from before image_output
+                convert(filepath, output_dir=out_dir, format="markdown")
             return _collect_odl_output(filepath, out_dir)
         except Exception as e:
             logger.debug(f"ODL direct extraction failed: {e}")
@@ -185,7 +218,10 @@ def _run_odl(filepath, out_dir):
         "out = os.environ.get('_ODL_OUT', '')\n"
         "if not fp or not out: sys.exit(1)\n"
         "from opendataloader_pdf import convert\n"
-        "convert(fp, output_dir=out, format='markdown')\n"
+        "try:\n"
+        "    convert(fp, output_dir=out, format='markdown', image_output='off')\n"
+        "except TypeError:\n"
+        "    convert(fp, output_dir=out, format='markdown')\n"
     )
     try:
         result = subprocess.run(

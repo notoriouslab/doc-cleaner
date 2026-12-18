@@ -698,11 +698,18 @@ class TestTwoPaneLayout:
         assert "document.querySelectorAll('.sidebar input, .sidebar select')" in html
         assert "if (busy) { renderFiles(); return; }  // no list changes mid-batch" in html
 
-    def test_picture_toggle_dims_but_stays_enabled(self):
+    def test_picture_toggle_is_greyed_out_and_locked_without_an_epub(self):
         import macapp.app as appmod
         html = appmod._HTML
         assert '<input type="checkbox" id="opt-keep-images" checked>' in html
         assert "classList.toggle('dim', !hasEpub())" in html
+        # greyed out means it cannot be switched, not only that it looks faint
+        assert "document.getElementById('opt-keep-images').disabled = busy || !hasEpub();" in html
+        assert "#keep-images-row.dim .toggle { cursor: default; }" in html
+        # setBusy unlocks every input, then renderFiles locks the switch again
+        set_busy = html[html.index("function setBusy(b)"):]
+        set_busy = set_busy[:set_busy.index("\n    }\n")]
+        assert set_busy.index("el.disabled = b;") < set_busy.index("renderFiles();")
 
 
 class TestKeepImagesOption:
