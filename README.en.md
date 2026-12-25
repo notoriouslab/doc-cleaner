@@ -17,8 +17,8 @@
 
 | Platform | Download | Architecture |
 |----------|----------|--------------|
-| **macOS** | [Doc Cleaner-1.9.0.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.0/Doc.Cleaner-1.9.0.dmg) | Universal (Intel + Apple Silicon) |
-| **Windows** | [Doc Cleaner-1.9.0.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.0/Doc.Cleaner-1.9.0.msi) | x86_64 (runs on ARM Windows too) |
+| **macOS** | [Doc Cleaner-1.9.1.dmg](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.1/Doc.Cleaner-1.9.1.dmg) | Universal (Intel + Apple Silicon) |
+| **Windows** | [Doc Cleaner-1.9.1.msi](https://github.com/notoriouslab/doc-cleaner/releases/download/v1.9.1/Doc.Cleaner-1.9.1.msi) | x86_64 (runs on ARM Windows too) |
 
 <sub>The macOS build is notarized by Apple and opens with a double-click.</sub>
 
@@ -269,7 +269,7 @@ python cleaner.py --input document.pdf --ai none --summary
 ```
 
 ```json
-{"version":"1.9.0","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
+{"version":"1.9.1","total":1,"success":1,"failed":0,"files":[{"file":"document.pdf","output":"./output/document.md","status":"ok"}]}
 ```
 
 ### Other notoriouslab tools

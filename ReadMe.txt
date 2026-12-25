@@ -1,4 +1,4 @@
-Doc Cleaner v1.9.0
+Doc Cleaner v1.9.1
 ==================
 
 文件清洗工具——將各種文件轉換為 Markdown 格式。
@@ -68,7 +68,7 @@ Doc Cleaner v1.9.0
 ====================================================================
 
 
-Doc Cleaner v1.9.0
+Doc Cleaner v1.9.1
 ==================
 
 A document-cleaning tool — converts various documents to Markdown.
