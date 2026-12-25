@@ -224,7 +224,8 @@ def test_keep_images_corrupt_values_fall_back(data_dir):
 ])
 def test_update_keys_round_trip(data_dir, key, value):
     settings.save({**settings.DEFAULTS, key: value})
-    assert settings.load()[key] is value or settings.load()[key] == value
+    loaded = settings.load()[key]
+    assert loaded == value and type(loaded) is type(value)  # 1 == True
 
 
 @pytest.mark.parametrize("key,bad", [

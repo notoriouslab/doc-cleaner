@@ -1049,6 +1049,7 @@ class TestUpdateCheck:
         assert "pywebview.api.check_update(manual).then(" in html
         assert html.count("pywebview.api.open_releases();") == 2
         assert "setAutoUpdate(this.checked);" in html
+        assert "if (on) runUpdateCheck(false);" in html  # saying yes checks right away
         assert "runUpdateCheck(true);" in html
 
     def test_both_languages_have_the_same_strings(self):
