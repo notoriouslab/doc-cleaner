@@ -674,7 +674,7 @@ class TestTwoPaneLayout:
         import inspect
         import macapp.app as appmod
         src = inspect.getsource(appmod.main)
-        assert "width=880," in src and "height=600," in src and "min_size=(760, 520)," in src
+        assert "width=880," in src and "height=600," in src and "min_size=(760, 540)," in src
 
     def test_whole_left_pane_is_the_drop_target(self):
         import macapp.app as appmod
@@ -919,3 +919,144 @@ class TestQuitAfterPdf:
         src = inspect.getsource(appmod.main)
         assert 'if sys.platform == "darwin":  # the crash is in AppKit' in src
         assert 0 < src.index("_quiet_mupdf_at_exit()") < src.index("webview.start(")
+
+
+class TestUpdateCheck:
+    """Update check: consent, weekly interval, one notice per version (D3)."""
+
+    NOW = 1_800_000_000
+    DAY = 86400
+
+    @pytest.fixture(autouse=True)
+    def _clock(self, monkeypatch):
+        monkeypatch.setattr("macapp.app.time.time", lambda: self.NOW + 0.7)
+
+    def _api(self, version="1.9.0", **prefs):
+        api = _make_api()
+        api._app_info = {"version": version}
+        api._settings.update(prefs)
+        return api
+
+    def _check(self, api, manual=False, found=("1.10.0", True)):
+        """Run one check; return (result, requests made, saves made)."""
+        with patch("macapp.app.updates.fetch_latest", return_value=found) as fetch, \
+             patch("macapp.app.settings.save") as save:
+            result = api.check_update(manual)
+        return result, fetch.call_count, save.call_count
+
+    def test_set_auto_update_check_persists_bools_only(self):
+        api = self._api()
+        with patch("macapp.app.settings.save") as save:
+            for bad in ("true", 1, 0, None, [True]):
+                api.set_auto_update_check(bad)
+            save.assert_not_called()
+            assert api.get_prefs()["auto_update_check"] is None
+            for value in (True, False):
+                api.set_auto_update_check(value)
+                assert api.get_prefs()["auto_update_check"] is value
+            assert save.call_count == 2
+
+    def test_open_releases_opens_the_fixed_page(self):
+        import macapp.app as appmod
+        assert appmod.RELEASES_URL == "https://github.com/notoriouslab/doc-cleaner/releases/latest"
+        assert appmod.RELEASES_URL in appmod._URL_WHITELIST
+        api = self._api()
+        with patch.object(api, "open_url") as open_url:
+            api.open_releases()
+        open_url.assert_called_once_with(appmod.RELEASES_URL)
+
+    @pytest.mark.parametrize("consent", [None, False])
+    @pytest.mark.parametrize("manual", [False, "true", 1])
+    def test_no_request_without_consent(self, consent, manual):
+        result, requests, saves = self._check(self._api(auto_update_check=consent), manual)
+        assert (requests, saves) == (0, 0)
+        assert result == {"status": "skipped", "newer": None, "notify": False}
+
+    def test_no_request_within_a_week_but_known_version_is_shown(self):
+        api = self._api(auto_update_check=True, last_update_check=self.NOW - 6 * self.DAY,
+                        latest_version="1.10.0", notified_version="1.10.0")
+        result, requests, _ = self._check(api)
+        assert requests == 0
+        assert result == {"status": "skipped", "newer": "1.10.0", "notify": False}
+
+    def test_unknown_own_version_makes_no_request(self):
+        api = self._api(version="unknown", auto_update_check=True)
+        for manual in (False, True):
+            result, requests, saves = self._check(api, manual)
+            assert (requests, saves) == (0, 0)
+            assert result == {"status": "failed", "newer": None, "notify": False}
+
+    @pytest.mark.parametrize("last", [None, NOW - 7 * DAY])
+    def test_new_version_is_announced_and_stored_in_one_save(self, last):
+        api = self._api(auto_update_check=True, last_update_check=last)
+        result, requests, saves = self._check(api)
+        assert (requests, saves) == (1, 1)
+        assert result == {"status": "checked", "newer": "1.10.0", "notify": True}
+        assert api._settings["last_update_check"] == self.NOW
+        assert type(api._settings["last_update_check"]) is int
+        assert api._settings["latest_version"] == "1.10.0"
+        assert api._settings["notified_version"] == "1.10.0"
+
+    def test_same_version_is_announced_once_and_a_later_one_again(self):
+        api = self._api(auto_update_check=True)
+        assert self._check(api)[0]["notify"] is True
+        api._settings["last_update_check"] = self.NOW - 7 * self.DAY
+        assert self._check(api)[0] == {"status": "checked", "newer": "1.10.0", "notify": False}
+        api._settings["last_update_check"] = self.NOW - 7 * self.DAY
+        assert self._check(api, found=("1.11.0", True))[0] == {
+            "status": "checked", "newer": "1.11.0", "notify": True}
+
+    def test_manual_check_works_without_consent_and_counts_as_notified(self):
+        api = self._api(auto_update_check=False)
+        result, requests, _ = self._check(api, manual=True)
+        assert requests == 1
+        assert result == {"status": "checked", "newer": "1.10.0", "notify": False}
+        assert api._settings["auto_update_check"] is False
+        api._settings.update(auto_update_check=True, last_update_check=None)
+        assert self._check(api)[0]["notify"] is False
+
+    @pytest.mark.parametrize("found,status", [
+        (None, "failed"),
+        (("1.10.0", False), "pending"),  # release out, installer not uploaded yet
+    ])
+    @pytest.mark.parametrize("manual", [False, True])
+    def test_failed_or_pending_changes_nothing(self, found, status, manual):
+        api = self._api(auto_update_check=True)
+        before = dict(api._settings)
+        result, requests, saves = self._check(api, manual, found)
+        assert (requests, saves) == (1, 0)
+        assert result == {"status": status, "newer": None, "notify": False}
+        assert api._settings == before
+
+    def test_up_to_date(self):
+        api = self._api(auto_update_check=True)
+        # an installer is only required of a newer release
+        result, _, _ = self._check(api, found=("1.9.0", False))
+        assert result == {"status": "checked", "newer": None, "notify": False}
+        assert api._settings["last_update_check"] == self.NOW
+        assert api._settings["notified_version"] is None
+
+    def test_after_updating_nothing_is_newer(self):
+        api = self._api(version="1.10.0", latest_version="1.10.0")
+        assert self._check(api)[0]["newer"] is None
+
+    def test_html_wiring(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        assert '<input type="checkbox" id="opt-auto-update">' in html  # off until the user says yes
+        assert "if (prefs.auto_update_check === null) updateBar = 'ask';" in html
+        assert "pywebview.api.set_auto_update_check(on).then(" in html
+        assert "pywebview.api.check_update(manual).then(" in html
+        assert html.count("pywebview.api.open_releases();") == 2
+        assert "setAutoUpdate(this.checked);" in html
+        assert "runUpdateCheck(true);" in html
+
+    def test_both_languages_have_the_same_strings(self):
+        import macapp.app as appmod
+        html = appmod._HTML
+        zh = html[html.index("      zh: {"):html.index("      en: {")]
+        en = html[html.index("      en: {"):html.index("var _lang = 'zh';")]
+        keys = [re.findall(r"^        (\w+):", part, re.M) for part in (zh, en)]
+        assert sorted(keys[0]) == sorted(keys[1])
+        assert {"updAuto", "updCheckNow", "updAsk", "updYes", "updNo", "updDownload", "updLater",
+                "updNewer", "updChecking", "updFailed", "updPending", "updCurrent"} <= set(keys[0])

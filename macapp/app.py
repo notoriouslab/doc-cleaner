@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from pathlib import Path
 
@@ -20,19 +21,20 @@ import webview
 
 import cleaner
 import core as _core
-from macapp import mdpreview, settings
+from macapp import mdpreview, settings, updates
 from output import images as _images
 
 logger = logging.getLogger(__name__)
 
 GITHUB_URL = "https://github.com/notoriouslab/doc-cleaner"
+RELEASES_URL = GITHUB_URL + "/releases/latest"
 
 SUPPORTED_TYPES = (
     "支援格式 (*.pdf;*.docx;*.xlsx;*.xls;*.csv;*.txt;*.md;*.pptx;*.dxf;*.doc;*.ppt;*.jsonl;*.numbers;*.pages;*.key;*.epub)",
     "All files (*.*)",
 )
 
-_URL_WHITELIST = {GITHUB_URL}
+_URL_WHITELIST = {GITHUB_URL, RELEASES_URL}
 
 # Static, safe HTML shown in the preview overlay when a file can't be rendered.
 _PREVIEW_ERROR_HTML = '<p class="meta">⚠️ 無法預覽此檔案 / Cannot preview this file</p>'
@@ -199,6 +201,16 @@ _HTML = """<!DOCTYPE html>
     #keep-images-row.dim { user-select: none; -webkit-user-select: none; pointer-events: none; }
     #keep-images-hint { font-size: 11px; color: #8e8e93; display: none; }
     #keep-images-row.dim #keep-images-hint { display: block; }
+    .update-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .update-line .btn-link { flex-shrink: 0; }
+    #update-status { font-size: 11px; color: #636366; }
+    #btn-get-update { align-self: flex-start; font-weight: 600; }
+    #update-bar {
+      display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+      background: #eef3ff; border-radius: 10px; font-size: 12px;
+    }
+    #update-bar-text { flex: 1; min-width: 0; }
+    #update-bar button { flex-shrink: 0; font-size: 12px; padding: 5px 12px; }
     .spacer { flex: 1; }
     .btn-convert {
       background: #34c759; color: white; font-size: 15px; font-weight: 600;
@@ -279,6 +291,12 @@ _HTML = """<!DOCTYPE html>
         <span id="file-count"></span>
         <span id="notice" style="display:none"></span>
       </div>
+      <!-- asks about automatic update checks, or announces a new version -->
+      <div id="update-bar" style="display:none">
+        <span id="update-bar-text" role="status"></span>
+        <button class="btn-primary" id="btn-update-yes"></button>
+        <button class="btn-secondary" id="btn-update-no"></button>
+      </div>
       <div class="list-card">
         <div class="empty" id="empty-state">
           <p class="big" data-i18n="dropZoneText">📂 將文件拖放至此</p>
@@ -331,6 +349,17 @@ _HTML = """<!DOCTYPE html>
           <span data-i18n="keepImages">保留 EPUB 封面與插圖</span>
         </label>
         <span id="keep-images-hint" data-i18n="keepImagesHint">只影響 EPUB 檔</span>
+      </div>
+      <div class="group" id="update-row">
+        <div class="update-line">
+          <label class="toggle">
+            <input type="checkbox" id="opt-auto-update"><span class="sw"></span>
+            <span data-i18n="updAuto">自動檢查新版</span>
+          </label>
+          <button type="button" class="btn-link" id="btn-check-update" data-i18n="updCheckNow">立即檢查</button>
+        </div>
+        <span id="update-status" role="status" style="display:none"></span>
+        <button type="button" class="btn-link" id="btn-get-update" style="display:none"></button>
       </div>
       <div class="spacer"></div>
       <button class="btn-convert" id="btn-convert" disabled>轉換</button>
@@ -403,6 +432,18 @@ _HTML = """<!DOCTYPE html>
         zhT2s:        '繁體轉簡體',
         keepImages:   '保留 EPUB 封面與插圖',
         keepImagesHint:'只影響 EPUB 檔',
+        updAuto:      '自動檢查新版',
+        updCheckNow:  '立即檢查',
+        updAsk:       '要自動檢查新版嗎？約每週一次，只向 GitHub 讀取版號，不會送出你的檔案。',
+        updYes:       '好',
+        updNo:        '不用',
+        updDownload:  '前往下載',
+        updLater:     '稍後',
+        updNewer:     '有新版 {v}',
+        updChecking:  '檢查中…',
+        updFailed:    '查不到，請稍後再試',
+        updPending:   '新版準備中，請稍後再試',
+        updCurrent:   '已是最新版',
         convert:      '轉換',
         convertN:     '轉換 {n} 個檔案',
         revealInFinder:'在 Finder 顯示',
@@ -447,6 +488,18 @@ _HTML = """<!DOCTYPE html>
         zhT2s:        'Traditional → Simplified',
         keepImages:   'Keep EPUB cover and illustrations',
         keepImagesHint:'Applies to EPUB files only',
+        updAuto:      'Auto-check for updates',
+        updCheckNow:  'Check now',
+        updAsk:       'Check for new versions automatically? About once a week; it only reads the version number from GitHub and never sends your files.',
+        updYes:       'Yes',
+        updNo:        'No thanks',
+        updDownload:  'Download',
+        updLater:     'Later',
+        updNewer:     'Version {v} available',
+        updChecking:  'Checking…',
+        updFailed:    "Couldn't check; try again later",
+        updPending:   'A new version is being prepared',
+        updCurrent:   "You're up to date",
         convert:      'Convert',
         convertN:     'Convert {n} file(s)',
         revealInFinder:'Show in Finder',
@@ -476,6 +529,10 @@ _HTML = """<!DOCTYPE html>
     var batch = null;       // copy of selectedPaths sent to the converter
     var cursor = 0;         // index in batch of the result expected next
     var busy = false;
+    var updateBar = null;   // null | 'ask' (automatic checks?) | 'new' (new version)
+    // newer: known newer version; manual: state of the last "check now"
+    // (null | checking | checked | failed | pending)
+    var updateState = { newer: null, manual: null };
 
     // ── render / setLang (D2) ──────────────────────────────────────────────
     function setLang(code) {
@@ -488,6 +545,54 @@ _HTML = """<!DOCTYPE html>
       // Toggle button shows the OTHER language
       var toggle = document.getElementById('btn-lang');
       if (toggle) toggle.textContent = (_lang === 'zh' ? 'EN' : 'ZH');
+      renderUpdate();
+    }
+
+    // ── update check ───────────────────────────────────────────────────────
+    function renderUpdate() {
+      var S = STRINGS[_lang];
+      var newerText = updateState.newer ? S.updNewer.replace('{v}', updateState.newer) : '';
+      var ask = updateBar === 'ask';
+      document.getElementById('update-bar').style.display = updateBar ? '' : 'none';
+      document.getElementById('update-bar-text').textContent = ask ? S.updAsk : newerText;
+      document.getElementById('btn-update-yes').textContent = ask ? S.updYes : S.updDownload;
+      document.getElementById('btn-update-no').textContent = ask ? S.updNo : S.updLater;
+
+      var checking = updateState.manual === 'checking';
+      var status = {
+        checking: S.updChecking, failed: S.updFailed, pending: S.updPending, checked: S.updCurrent
+      }[updateState.manual] || '';
+      var showNewer = !checking && !!newerText;
+      var st = document.getElementById('update-status');
+      st.textContent = showNewer ? '' : status;
+      st.style.display = st.textContent ? '' : 'none';
+      var get = document.getElementById('btn-get-update');
+      get.textContent = newerText;
+      get.style.display = showNewer ? '' : 'none';
+      document.getElementById('btn-check-update').disabled = checking;
+    }
+
+    // Python decides whether an automatic check may use the network. Only a
+    // manual check touches updateState.manual, so the two can overlap.
+    function runUpdateCheck(manual) {
+      if (manual) { updateState.manual = 'checking'; renderUpdate(); }
+      pywebview.api.check_update(manual).then(function(r) {
+        updateState.newer = r.newer;
+        if (manual) updateState.manual = r.status;
+        if (r.notify) updateBar = 'new';
+        renderUpdate();
+      }).catch(function() {
+        if (manual) { updateState.manual = 'failed'; renderUpdate(); }
+      });
+    }
+
+    function setAutoUpdate(on) {
+      document.getElementById('opt-auto-update').checked = on;
+      if (updateBar === 'ask') updateBar = null;
+      renderUpdate();
+      pywebview.api.set_auto_update_check(on).then(function() {
+        if (on) runUpdateCheck(false);
+      });
     }
 
     // ── init — called from Python after page loads ──────────────────────────
@@ -515,6 +620,10 @@ _HTML = """<!DOCTYPE html>
         var zhChoice = (prefs.zh_convert === 's2t' && prefs.tw_phrases === true) ? 's2twp' : (prefs.zh_convert || 'none');
         document.getElementById('sel-zh').value = zhChoice;
         document.getElementById('opt-keep-images').checked = prefs.keep_images !== false;
+        document.getElementById('opt-auto-update').checked = prefs.auto_update_check === true;
+        if (prefs.auto_update_check === null) updateBar = 'ask';
+        renderUpdate();
+        runUpdateCheck(false);
       });
     }
 
@@ -768,6 +877,27 @@ _HTML = """<!DOCTYPE html>
       pywebview.api.set_keep_images(this.checked);
     });
 
+    document.getElementById('opt-auto-update').addEventListener('change', function() {
+      setAutoUpdate(this.checked);
+    });
+    document.getElementById('btn-check-update').addEventListener('click', function() {
+      runUpdateCheck(true);
+    });
+    document.getElementById('btn-get-update').addEventListener('click', function() {
+      pywebview.api.open_releases();
+    });
+    document.getElementById('btn-update-yes').addEventListener('click', function() {
+      if (updateBar === 'ask') { setAutoUpdate(true); return; }
+      pywebview.api.open_releases();
+      updateBar = null;
+      renderUpdate();
+    });
+    document.getElementById('btn-update-no').addEventListener('click', function() {
+      if (updateBar === 'ask') { setAutoUpdate(false); return; }
+      updateBar = null;
+      renderUpdate();
+    });
+
     // "變更…" — re-open the folder picker to change an already-chosen folder.
     document.getElementById('btn-change-folder').addEventListener('click', function() {
       chooseOutputFolder();
@@ -964,6 +1094,7 @@ class Api:
             "zh_convert": self._settings.get("zh_convert", "none"),
             "tw_phrases": self._settings.get("tw_phrases", False),
             "keep_images": self._settings.get("keep_images", True),
+            "auto_update_check": self._settings.get("auto_update_check"),
         }
 
     def set_output_mode(self, mode):
@@ -993,6 +1124,52 @@ class Api:
             return
         self._settings["keep_images"] = enabled
         settings.save(self._settings)
+
+    def set_auto_update_check(self, enabled):
+        """Persist whether the app may look for new versions by itself.
+        Non-bool values are ignored (bridge inputs are untrusted)."""
+        if not isinstance(enabled, bool):
+            return
+        self._settings["auto_update_check"] = enabled
+        settings.save(self._settings)
+
+    def check_update(self, manual=False):
+        """Look for a new release, if allowed; pywebview runs this off the UI thread.
+
+        The network is used only when the user asked for this check (manual is
+        True), or turned automatic checks on and one is due. Returns
+        {"status", "newer", "notify"}:
+          status  skipped (no request), failed, pending (newer, but its
+                  installer is not uploaded yet) or checked
+          newer   the known version newer than this app, or None
+          notify  True when the user should be told: once per version, and
+                  not after a manual check, which shows its own answer"""
+        manual = manual is True
+        prefs = self._settings
+        current = self._app_info["version"]
+        notify = False
+
+        if not manual and not (prefs.get("auto_update_check") is True
+                               and updates.is_due(prefs.get("last_update_check"), time.time())):
+            status = "skipped"
+        else:
+            found = updates.fetch_latest() if updates.parse_version(current) else None
+            if found is None:
+                status = "failed"
+            elif updates.is_newer(found[0], current) and not found[1]:
+                status = "pending"
+            else:
+                status = "checked"
+                prefs["latest_version"] = found[0]
+                prefs["last_update_check"] = int(time.time())
+                if updates.is_newer(found[0], current):
+                    notify = not manual and found[0] != prefs.get("notified_version")
+                    prefs["notified_version"] = found[0]
+                settings.save(prefs)
+
+        latest = prefs.get("latest_version")
+        newer = latest if updates.is_newer(latest, current) else None
+        return {"status": status, "newer": newer, "notify": notify}
 
     def set_lang(self, code):
         """Persist the manual language choice. Invalid codes are ignored
@@ -1047,6 +1224,11 @@ class Api:
         (the front-end no longer hardcodes it), so it can't drift from the
         open_url allowlist."""
         self.open_url(GITHUB_URL)
+
+    def open_releases(self):
+        """Open the download page: always this fixed address, never one taken
+        from the update check's response."""
+        self.open_url(RELEASES_URL)
 
     def pick_files(self):
         """Open native file dialog (seeded at the last input dir, D2).
@@ -1237,7 +1419,7 @@ def main():
         js_api=api,
         width=880,
         height=600,
-        min_size=(760, 520),
+        min_size=(760, 540),
     )
     api._window = window
 

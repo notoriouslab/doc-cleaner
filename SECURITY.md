@@ -16,7 +16,10 @@ doc-cleaner warns at startup if it detects secret-like fields in `config.json`.
 
 ## Threat Model
 
-doc-cleaner processes documents from local disk. It does **not** fetch files from the network.
+doc-cleaner processes documents from local disk. It never fetches documents from the network.
+
+The desktop app can check for a new version: when the user clicks "Check now", or automatically once the user has agreed to it. The check is one HTTPS request to GitHub's latest-release endpoint; it sends no file names, contents or app version, and the app only opens the releases page: it never downloads or installs an update.
+
 The primary risks are:
 
 ### Malicious input files

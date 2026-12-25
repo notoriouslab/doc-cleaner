@@ -2,7 +2,8 @@ Doc Cleaner v1.9.0
 ==================
 
 文件清洗工具——將各種文件轉換為 Markdown 格式。
-純文字提取，無需 AI，無需網路連線，無需設定。
+純文字提取，無需 AI，無需設定，轉檔不連網。
+檢查新版時才會連到 GitHub 讀取版號，你同意後才會自動檢查。
 
 
 【使用方法】
@@ -71,7 +72,9 @@ Doc Cleaner v1.9.0
 ==================
 
 A document-cleaning tool — converts various documents to Markdown.
-Plain-text extraction. No AI, no network, no configuration.
+Plain-text extraction. No AI, no configuration; converting uses no network.
+Only the check for a new version contacts GitHub, to read the version number;
+it runs automatically only if you agree.
 
 
 [How to use]

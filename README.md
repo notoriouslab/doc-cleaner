@@ -37,7 +37,7 @@
 - 📖 **電子書**：txt／epub 轉成直排或橫排 EPUB，自動分章、附目錄，保留封面與插圖
 - 🀄 **簡繁轉換**：簡轉繁（可選台灣用語）、繁轉簡
 - 🈶 **中文不亂碼**：Big5、GBK、UTF-16 自動辨識
-- 🔒 **不連網**：全程在你的電腦上完成，不需要 API key
+- 🔒 **檔案不離開電腦**：轉檔全程在本機完成，不連網，不需要 API key。桌面版可以檢查新版，你同意後才會自動檢查，只向 GitHub 讀取版號
 
 <img src="docs/screenshots/epub-books.png" height="300" alt="轉出的 EPUB 在 Apple 圖書"> <img src="docs/screenshots/epub-vertical.png" height="300" alt="直排 EPUB 在 Apple 圖書中的一頁"> <img src="docs/screenshots/x4-figure.png" width="180" alt="同一本書在 Xteink X4 電子紙閱讀器上">
 

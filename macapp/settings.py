@@ -14,7 +14,11 @@ Schema (versioned for forward migration):
         "version": 1,
         "output_mode": "sibling",      # "sibling" | "desktop" | "custom"
         "custom_output_dir": null,     # absolute path when output_mode == "custom"
-        "last_input_dir": null         # dir of the most recently picked/dropped source
+        "last_input_dir": null,        # dir of the most recently picked/dropped source
+        "auto_update_check": null,     # null = not asked yet, else true/false
+        "last_update_check": null,     # epoch seconds of the last successful check
+        "latest_version": null,        # newest release seen, "X.Y.Z"
+        "notified_version": null       # release the user was already told about
     }
 
 Robustness contract: a missing or malformed settings file falls back to
@@ -28,6 +32,8 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+
+from macapp.updates import parse_version
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +52,10 @@ DEFAULTS = {
     "zh_convert": "none",
     "tw_phrases": False,
     "keep_images": True,
+    "auto_update_check": None,
+    "last_update_check": None,
+    "latest_version": None,
+    "notified_version": None,
 }
 
 # Per-key validators: a stored value is accepted only if it passes, else the
@@ -77,6 +87,14 @@ def _valid(key, value):
     if key == "lang":
         # None = follow system-locale auto-detection
         return value is None or (isinstance(value, str) and value in _VALID_LANGS)
+    if key == "auto_update_check":
+        # None = the user has not been asked (or has not answered) yet
+        return value is None or isinstance(value, bool)
+    if key == "last_update_check":
+        # type() rather than isinstance: True is an int
+        return value is None or (type(value) is int and value >= 0)
+    if key in ("latest_version", "notified_version"):
+        return value is None or parse_version(value) is not None
     if key in ("custom_output_dir", "last_input_dir"):
         return value is None or isinstance(value, str)
     return False

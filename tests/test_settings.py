@@ -27,6 +27,10 @@ def test_defaults_shape():
         "zh_convert": "none",
         "tw_phrases": False,
         "keep_images": True,
+        "auto_update_check": None,
+        "last_update_check": None,
+        "latest_version": None,
+        "notified_version": None,
     }
 
 
@@ -206,3 +210,36 @@ def test_keep_images_corrupt_values_fall_back(data_dir):
         (data_dir / settings.SETTINGS_FILENAME).write_text(
             json.dumps({"version": 1, "keep_images": bad}), encoding="utf-8")
         assert settings.load()["keep_images"] is True
+
+
+# ── update check ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("key,value", [
+    ("auto_update_check", True),
+    ("auto_update_check", False),
+    ("last_update_check", 0),
+    ("last_update_check", 1_800_000_000),
+    ("latest_version", "1.10.0"),
+    ("notified_version", "1.10.0"),
+])
+def test_update_keys_round_trip(data_dir, key, value):
+    settings.save({**settings.DEFAULTS, key: value})
+    assert settings.load()[key] is value or settings.load()[key] == value
+
+
+@pytest.mark.parametrize("key,bad", [
+    ("auto_update_check", "yes"),
+    ("auto_update_check", 1),
+    ("last_update_check", -1),
+    ("last_update_check", True),
+    ("last_update_check", 1.5),
+    ("last_update_check", "1"),
+    ("latest_version", "abc"),
+    ("latest_version", 190),
+    ("notified_version", ["1.9.0"]),
+    ("notified_version", "1.9.0-beta"),
+])
+def test_update_keys_bad_value_falls_back(data_dir, key, bad):
+    data_dir.mkdir()
+    (data_dir / "settings.json").write_text(json.dumps({key: bad}), encoding="utf-8")
+    assert settings.load()[key] is None

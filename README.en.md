@@ -37,7 +37,7 @@
 - 📖 **E-books**: txt/epub to vertical or horizontal EPUB, with chapters, a contents page, the cover and illustrations
 - 🀄 **Simplified/Traditional Chinese**: Simplified → Traditional (optionally Taiwan wording), Traditional → Simplified
 - 🈶 **No garbled Chinese**: Big5, GBK and UTF-16 detected automatically
-- 🔒 **Offline**: everything runs on your computer, no API key needed
+- 🔒 **Files stay on your computer**: converting runs locally, with no network and no API key. The app can look for a new version; it does so automatically only if you agree, and only reads the version number from GitHub
 
 <img src="docs/screenshots/epub-books.png" height="300" alt="A converted EPUB in Apple Books"> <img src="docs/screenshots/epub-vertical.png" height="300" alt="A page of a vertical EPUB in Apple Books"> <img src="docs/screenshots/x4-figure.png" width="180" alt="The same book on an Xteink X4 e-paper reader">
 

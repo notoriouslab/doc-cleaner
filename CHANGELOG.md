@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **The app can tell you about a new version**: on first launch it asks whether to check automatically (about once a week); nothing is requested unless you agree, and the switch in the sidebar turns it off again. "Check now" checks at any time. A new version is announced once and then stays listed in the sidebar, with a button that opens the download page; the app never downloads or installs anything itself. The check only reads the version number from GitHub
+
+### Changes
+
+- The app window's minimum height is now 540 (was 520)
+
 ## v1.9.0
 
 ### New Features
