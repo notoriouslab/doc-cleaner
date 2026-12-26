@@ -36,7 +36,7 @@ from output.zhconvert import script_of
 
 # Digits a chapter or volume number can be written with (Arabic, full-width,
 # Chinese in both scripts).
-_NUM = "0-9０-９零〇一二三四五六七八九十百千两兩"
+_NUM = "0-9０-９零〇○一二三四五六七八九十百千两兩廿卅"
 
 # What may follow a heading's number: a separator and a title of up to 40
 # characters, or (第一章空屋) a short title with no punctuation, so a sentence
@@ -61,6 +61,44 @@ _NUMBER_TITLE_RE = re.compile(rf"^(第[{_NUM}]+(?:部分|部(?!分)|[章回节�
 _TITLE_LINE_BAD = set("。；")
 # Chapter titles may end in ？ ！ 」 (第62章 送命題？), so only these mark a sentence.
 _SENTENCE_END = ("。", "，", "；")
+
+# More headings a .txt may use, after Witch Reader's lib/Txt/TxtHeading.cpp
+# (MIT). Only for .txt: in a report 前言 or "Chapter 1" may be anything. What
+# follows the number or word is checked closely (第三話, not 第三幕僚).
+_TXT_TAIL = rf"[{_NUM}]{{0,4}}(?:$|[\s　:：(（].{{0,40}}$)"
+_ROMAN = r"(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
+# After the number: the end, a colon, or a title, which has no lower-case start
+# ("Chapter 1 was the longest" and "part of it" are text).
+_EN_TAIL = r"(?:$|[:：\]]|[.–—\s-]+(?![.–—\s-])(?![(\"'“‘]*[a-zà-ÿ]))"
+_EN_NUM = rf"\s+(?:\d+|{_ROMAN}|{_ROMAN.lower()}){_EN_TAIL}"
+_TXT_CHAPTER_RE = re.compile(
+    rf"^(?:第[{_NUM}]+[话話幕折則则](?:$|[\s　:：·、.．—(（-].{{0,40}}$|[《「『“][^》」』”]{{1,40}}[》」』”]$)"
+    rf"|(?:序幕|序言|序|前言|番外篇){_TXT_TAIL}"
+    rf"|(?:Chapter|CHAPTER|chapter){_EN_NUM}"
+    r"|(?:Prologue|PROLOGUE|Epilogue|EPILOGUE|Preface|PREFACE)(?:$|[:：.]\s*$|[:：.\s]+(?![:：.\s])(?![a-zà-ÿ])))")
+_TXT_VOLUME_RE = re.compile(rf"^(?:Part|PART|part|Book|BOOK|book){_EN_NUM}")
+_TXT_HEADING_COLUMNS = 80
+# What two headings of one chapter share, however the title is written.
+_HEADING_NUMBER_RE = re.compile(rf"^(?:第[{_NUM}]+\w|[A-Za-z]+\s+[0-9A-Za-z]+)")
+# Volume lines from wide to narrow: 第一部 over 第一卷, Book over Part.
+_VOLUME_RANKS = ((3, re.compile(rf"^(?:第[{_NUM}]+部|Book\b)", re.IGNORECASE)),
+                 (2, re.compile(rf"^(?:第[{_NUM}]+卷|Part\b)", re.IGNORECASE)))
+
+
+def _volume_rank(line):
+    return next((rank for rank, pattern in _VOLUME_RANKS if pattern.match(line)), 1)
+
+
+def _heading_number(title):
+    m = _HEADING_NUMBER_RE.match(title)
+    return m.group(0).lower() if m else None
+
+
+def _is_txt_heading(line, pattern):
+    return (len(line) <= _TXT_HEADING_COLUMNS and bool(pattern.match(line))
+            and not line.endswith(_SENTENCE_END + (",", ";", "、")))
+
+
 _TOC_TITLE_RE = re.compile(r"^(目[录錄]|contents?)", re.IGNORECASE)
 
 # “ ” ‘ ’ → 「 」『 』. An apostrophe between two Latin letters (don’t) stays.
@@ -148,25 +186,35 @@ def _clean_heading(title):
     return _NUMBER_TITLE_RE.sub(r"\1 ", title)
 
 
-def _is_chapter_line(line):
-    return bool(CHAPTER_RE.match(line) or SPECIAL_RE.match(line)) and not line.endswith(_SENTENCE_END)
+def _is_chapter_line(line, txt=False):
+    """Whether a line heads a chapter; `txt` adds the headings of a .txt."""
+    return (bool(CHAPTER_RE.match(line) or SPECIAL_RE.match(line)) and not line.endswith(_SENTENCE_END)
+            or txt and _is_txt_heading(line, _TXT_CHAPTER_RE))
 
 
-def _is_volume_line(line):
+def _is_volume_line(line, txt=False):
     return (bool(VOLUME_RE.match(line)) and not _VOLUME_END_RE.match(line)
-            and not line.endswith(_SENTENCE_END))
+            and not line.endswith(_SENTENCE_END)
+            or txt and _is_txt_heading(line, _TXT_VOLUME_RE))
 
 
-def _is_title_line(line):
+def join_wrapped_txt(text):
+    """The text of a .txt with hard-wrapped lines joined (output/plaintext.py)."""
+    from output.plaintext import join_wrapped
+    return join_wrapped("\n".join(raw_lines(text)),
+                        lambda ln: _is_chapter_line(ln, True) or _is_volume_line(ln, True))
+
+
+def _is_title_line(line, txt=False):
     """A short line that can be the title under a bare heading (第一章 / 绯红)."""
     return (len(line) <= 20 and not (_TITLE_LINE_BAD & set(line))
-            and not _is_chapter_line(line) and not _is_volume_line(line)
+            and not _is_chapter_line(line, txt) and not _is_volume_line(line, txt)
             and not _DECORATION_RE.match(line)
             # Markdown structure (a table row, list item, fence or heading) is no title
             and not re.match(r"^(\||#|```|[*\-+]\s|\d+\.\s)", line))
 
 
-def _join_split_headings(lines, where=None):
+def _join_split_headings(lines, where=None, txt=False):
     """Join a bare heading with the title on its next line: 第一章 / 绯红 → 第一章 绯红.
 
     Decided for the whole book: only when at least three bare headings exist
@@ -175,7 +223,7 @@ def _join_split_headings(lines, where=None):
     """
     bare = [i for i, ln in enumerate(lines) if _BARE_HEADING_RE.match(ln)]
     titled = [i for i in bare if i + 1 < len(lines) and (
-        _is_title_line(lines[i + 1])
+        _is_title_line(lines[i + 1], txt)
         # 第三十九章 / 尾聲: a numbered chapter titled with a heading word
         or (CHAPTER_RE.match(lines[i]) and SPECIAL_RE.match(lines[i + 1]))
     )]
@@ -204,7 +252,7 @@ def raw_lines(text):
 
 # ── structure ───────────────────────────────────────────────────────────────────
 
-def split_book(text, default_title):
+def split_book(text, default_title, txt=False, markdown=True):
     """Split novel text into a Book of volumes and chapters.
 
     Markdown mode (two or more `## ` lines) takes chapters from those headings;
@@ -212,19 +260,22 @@ def split_book(text, default_title):
     new volume: when it is the first paragraph of a chapter that chapter is the
     volume's first, otherwise (the line closes the previous chapter) the volume
     starts at the next chapter. Text with no chapter at all becomes one chapter.
+    `txt`: the text is a .txt, which has more kinds of heading. `markdown=False`:
+    never take `## ` lines for headings.
     """
     numbered = [(i, _SPACES_RE.sub(" ", ln).strip()) for i, ln in enumerate(raw_lines(text))]
     numbered = [(i, ln) for i, ln in numbered if ln]
     where = [i for i, _ in numbered]
     lines = [ln for _, ln in numbered]
-    md_mode = sum(1 for ln in lines if ln.startswith("## ")) >= 2
+    md_mode = markdown and sum(1 for ln in lines if ln.startswith("## ")) >= 2
 
     book = Book(default_title)
     if not md_mode:
-        lines, where, book.taken = _join_split_headings(lines, where)
+        lines, where, book.taken = _join_split_headings(lines, where, txt)
     current = None                # Chapter being filled
     pending_volume = None         # volume name waiting for its first chapter
-    pending_at = None             # its line
+    pending_at = []               # its lines
+    pending_rank = 0
     seen_chapter = False
     titled = False
 
@@ -233,12 +284,23 @@ def split_book(text, default_title):
         book.volumes.append(vol)
         return vol
 
+    def hold_volume(line, at):
+        """Keep a volume name for the next chapter; in a .txt a narrower one
+        right under it (第一部 / 第一卷) joins it instead of replacing it."""
+        nonlocal pending_volume, pending_at, pending_rank
+        name, rank = _clean_heading(line), _volume_rank(line)
+        if txt and pending_volume is not None and rank < pending_rank:
+            pending_volume, pending_at = f"{pending_volume} {name}", pending_at + [at]
+        else:
+            pending_volume, pending_at = name, [at]
+        pending_rank = rank
+
     def start_chapter(title, at):
         nonlocal current, pending_volume, seen_chapter
         if pending_volume is not None or not book.volumes:
             new_volume(pending_volume)
             if pending_volume is not None:
-                book.taken.add(pending_at)
+                book.taken.update(pending_at)
             pending_volume = None
         current = Chapter(_clean_heading(title), start=at)
         book.volumes[-1].chapters.append(current)
@@ -260,25 +322,27 @@ def split_book(text, default_title):
         if md_mode:
             if line.startswith("## "):
                 heading = line[3:].strip()
-        elif _is_chapter_line(line):
+        elif _is_chapter_line(line, txt):
             heading = line
 
-        if heading is not None and _is_volume_line(heading):
-            pending_volume, pending_at = _clean_heading(heading), where[i]
+        if heading is not None and _is_volume_line(heading, txt):
+            hold_volume(heading, where[i])
             continue
         if (heading is not None and _BARE_HEADING_RE.match(heading) and SPECIAL_RE.match(heading)
-                and i + 1 < len(lines) and _is_chapter_line(lines[i + 1])):
+                and i + 1 < len(lines) and _is_chapter_line(lines[i + 1], txt)):
             # 番外 / 番外 一個普通人的日常: a bare heading word over chapters
             # groups them, like a volume.
-            pending_volume, pending_at = _clean_heading(heading), where[i]
+            pending_volume, pending_at, pending_rank = _clean_heading(heading), [where[i]], 0
             continue
         if heading is not None:
             start_chapter(heading, where[i])
             continue
 
-        if _is_volume_line(line):
+        if _is_volume_line(line, txt):
             name = _clean_heading(line)
-            if current is not None and not current.paras:
+            opened = book.volumes[-1] if book.volumes else None
+            if (current is not None and not current.paras
+                    and not (txt and opened.name is not None and opened.chapters == [current])):
                 # Volume line right under the chapter heading: move that
                 # chapter into the new volume.
                 book.volumes[-1].chapters.pop()
@@ -288,7 +352,7 @@ def split_book(text, default_title):
                 vol.chapters.append(current)
                 book.taken.add(where[i])
             else:
-                pending_volume, pending_at = name, where[i]
+                hold_volume(line, where[i])
             continue
 
         if md_mode:
@@ -309,21 +373,22 @@ def split_book(text, default_title):
         # A volume line after the last chapter has nothing to open.
         book.volumes[-1].chapters[-1].paras.append(pending_volume)
 
-    _drop_toc_pages(book)
+    _drop_toc_pages(book, txt)
     return book
 
 
-def _drop_toc_pages(book):
+def _drop_toc_pages(book, txt=False):
     """Remove a contents listing the book carries as text.
 
-    Two shapes: a chapter whose title says 目录/Contents and whose paragraphs
-    are chapter lines (EPUB books), and empty chapters whose title appears
-    again later with text (a listing at the top of a .txt).
+    Three shapes: a chapter whose title says 目录/Contents and whose paragraphs
+    are chapter lines (EPUB books), empty chapters whose title appears
+    again later with text (a listing at the top of a .txt), and in a .txt a
+    listing whose titles differ from those in the text.
     """
     for vol in book.volumes:
         kept = []
         for ch in vol.chapters:
-            listed = [p for p in ch.paras if _is_chapter_line(p) or _is_volume_line(p)]
+            listed = [p for p in ch.paras if _is_chapter_line(p, txt) or _is_volume_line(p, txt)]
             if _TOC_TITLE_RE.match(ch.title) and ch.paras and len(listed) >= 0.8 * len(ch.paras):
                 continue
             kept.append(ch)
@@ -336,6 +401,16 @@ def _drop_toc_pages(book):
             with_text[ch.title] = i
     drop = {id(ch) for i, ch in enumerate(order)
             if not ch.paras and with_text.get(ch.title, -1) > i}
+    if txt:
+        # A listing whose titles are written otherwise than in the text: three
+        # or more headings before any text, whose numbers all come again with
+        # text. An outline or a book with missing chapters keeps its headings.
+        start = next((i for i, ch in enumerate(order) if ch.paras), len(order))
+        numbers = {_heading_number(ch.title) for ch in order[start:] if ch.paras}
+        listed = [_heading_number(ch.title) for ch in order[:start]]
+        in_volume = any(v.name is not None and v.chapters and not v.chapters[0].paras for v in book.volumes)
+        if len(listed) >= 3 and not in_volume and all(n is not None and n in numbers for n in listed):
+            drop.update(id(ch) for ch in order[:start])
     for vol in book.volumes:
         vol.chapters = [c for c in vol.chapters if id(c) not in drop]
     book.volumes = [v for v in book.volumes if v.chapters]
@@ -450,7 +525,7 @@ def _is_cjk_tag(language):
     return isinstance(language, str) and language.lower().split("-")[0] in ("zh", "ja", "ko")
 
 
-def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, images=None):
+def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, images=None, txt=False):
     """Render novel text to vertical EPUB bytes.
 
     `text` comes already converted (process_file runs the Chinese conversion
@@ -464,11 +539,14 @@ def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, i
 
     `images` ({name: bytes}, from the EPUB parser) holds the pictures the
     text's markers name; a cover gets a page of its own before the title.
+    `txt`: the text is a .txt; hard-wrapped lines are joined.
     """
     if zh:
         language = "zh-CN" if zh == "t2s" else "zh-TW"
     elif not _is_cjk_tag(language):
         language = guess_chinese_tag(text)
+    if txt:
+        text = join_wrapped_txt(text)
     text = convert_quotes(text)
     title = os.path.splitext(os.path.basename(filename))[0] or filename
     if zh:
@@ -478,7 +556,7 @@ def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, i
     if cover:
         # the cover has its own page: not a second time in the text
         text = pictures.MARKER_RE.sub(lambda m: "" if m.group(2) == cover else m.group(0), text)
-    book = split_book(text, convert_quotes(title))
+    book = split_book(text, convert_quotes(title), txt=txt)
     return build_epub(book, language, images=images, cover=cover)
 
 

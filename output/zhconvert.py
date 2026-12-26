@@ -54,6 +54,34 @@ def script_of(text):
     return None
 
 
+def language_of(text):
+    """Language tag for a document, from the scripts of its letters.
+
+    A reader picks its line breaking, punctuation and hyphenation by it. A CJK
+    character counts as much as a word of another script; three in ten make a
+    CJK text. Latin text is taken for English unless accented letters say it
+    is something else; that, and any other script, is `und`. A text with no
+    letters is zh-TW, the default.
+    """
+    from output.images import strip_markers
+    sample = strip_markers(text[:_SCRIPT_SAMPLE])
+    han = len(re.findall(r"[\u3400-\u9fff\uf900-\ufaff]", sample))
+    kana = len(re.findall(r"[\u3041-\u30ff]", sample))
+    hangul = len(re.findall(r"[\uac00-\ud7a3]", sample))
+    cjk = han + kana + hangul
+    words = re.findall(r"[^\W\d_\u3041-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7a3]+", sample)
+    if not cjk and not words:
+        return "zh-TW"
+    if cjk >= 0.3 * (cjk + len(words)):
+        if hangul * 2 > cjk:
+            return "ko"
+        if kana * 20 >= cjk:
+            return "ja"
+        return "zh-CN" if script_of(sample) == "simplified" else "zh-TW"
+    foreign = sum(1 for w in words if not w.isascii())
+    return "und" if foreign > 0.05 * len(words) else "en"
+
+
 def already_in_target(text, mode):
     """True when `text` is already written in the script `mode` produces.
 

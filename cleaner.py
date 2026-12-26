@@ -509,6 +509,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         out_cfg = config.get("output", {})
         zh_mode = out_cfg.get("zh_convert")
         zh_dict = None
+        zh_converted = False
         if zh_mode and text:
             from output.zhconvert import already_in_target, load_dict
             from output.zhconvert import convert as zh_convert
@@ -518,6 +519,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 logger.warning(f"  {filename} is already in the target script; Chinese conversion skipped")
             else:
                 text = zh_convert(text, zh_mode, zh_dict)
+                zh_converted = True
 
         # Vertical novel EPUB: structure only. The novel text is never sent to
         # AI or rewritten by PII redaction.
@@ -534,6 +536,7 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 # text, as a non-CJK tag makes readers set the book horizontally.
                 language=out_cfg.get("epub_language"),
                 images=pictures and _images_for_ebook(pictures),
+                txt=os.path.splitext(filepath)[1].lower() == ".txt",
             )
             epub_path = os.path.join(output_dir, f"{stem}.epub")
             try:
@@ -581,7 +584,10 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
                 # Pass the transcript markdown WITHOUT the YAML frontmatter —
                 # title/source already go into the EPUB's own metadata, and
                 # frontmatter passed as body text would render as visible YAML.
-                content_epub = render_raw_epub(text, filename=filename, source_path=filepath)
+                from output.zhconvert import language_of
+                content_epub = render_raw_epub(
+                    text, filename=filename,
+                    language=out_cfg.get("epub_language") or language_of(text))
                 try:
                     fd, tmp_path = tempfile.mkstemp(dir=output_dir, suffix=".tmp")
                     with os.fdopen(fd, "wb") as f:
@@ -673,16 +679,25 @@ def process_file(filepath, ai_backend, prompt, config, output_dir, output_format
         if output_format in ("epub", "both"):
             pictures_for_ebook = pictures and _images_for_ebook(pictures)
             from output.epub import render_ai_epub, render_raw_epub
-            epub_lang = out_cfg.get("epub_language") or ("zh-CN" if zh_mode == "t2s" else "zh-TW")
+            from output.zhconvert import language_of
+            body = text if data is None else str(data.get("refined_markdown") or "")
+            epub_lang = out_cfg.get("epub_language") or language_of(body)
+            if zh_converted and not out_cfg.get("epub_language") and epub_lang.startswith("zh"):
+                epub_lang = "zh-CN" if zh_mode == "t2s" else "zh-TW"
             if data is not None:
                 content_epub = render_ai_epub(
-                    data, filename, source_path=filename, language=epub_lang,
+                    data, filename, language=epub_lang,
                     images=pictures_for_ebook,
                 )
             else:
+                title = os.path.splitext(filename)[0]
+                if zh_converted:
+                    title = zh_convert(title, zh_mode, zh_dict)
                 content_epub = render_raw_epub(
-                    text, filename, source_path=filename, language=epub_lang,
+                    text, filename, language=epub_lang,
                     images=pictures_for_ebook,
+                    title=title,
+                    source={".txt": "txt", ".epub": "epub"}.get(ext),
                 )
 
         # Define safe write helper

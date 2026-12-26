@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **Some chapters of an EPUB would not open**: text such as `***word***`, or code spans holding `*` or `_`, was written with crossed tags, which is not valid XHTML; a reader showed an error, or dropped the chapter or the rest of it. Bold, italic and code are now paired so that they always nest, and a mark without a partner stays as typed. `my_file_name` and `3*4*5` keep their characters
+- **Marks in a novel are no longer taken for formatting**: a `.txt` or `.epub` source is plain text in EPUB output, so `**` that masks a word, a leading `#` or `-`, and `|` stay as they are. `.md` files, other documents and AI results are formatted as before
+
+### Changes to EPUB output (Markdown output is the same)
+
+- **Hard-wrapped .txt files read as paragraphs**: a file whose lines were broken at a fixed width (Project Gutenberg, old BBS files) has its lines joined, in the regular and the vertical EPUB. On a 480 x 800 e-reader *Journey to the West* takes 54% fewer pages
+- **Novels look like printed books**: indented paragraphs with no gap between them, for `.txt` and `.epub` sources with chapters. Reports and other documents keep the space between paragraphs
+- **More chapter headings in .txt files**: 話, 幕, 折, 則, 序, 序言, 前言, 番外篇, `Chapter`/`Part`/`Book` with a number, Prologue, Epilogue and Preface, and numbers written with ○ or 廿. A contents list at the start is left out
+- **Title and author**: the source book's own title and author, otherwise the file name without its extension; the author is no longer given as "doc-cleaner". The "Source File / Raw extraction" box on the first page is gone (an AI summary and tags stay)
+- **The language tag follows the text** (Traditional or Simplified Chinese, Japanese, Korean, English) instead of always being zh-TW, so a reader picks the right punctuation and hyphenation. `epub_language` under `output` in the config still decides when set
+- Table columns keep their alignment, nested lists stay nested, quotations are no longer slanted, code blocks have no blank first line, and long text without chapters is cut every 64 KB (was 250 KB)
+
 ## v1.9.1
 
 ### New Features

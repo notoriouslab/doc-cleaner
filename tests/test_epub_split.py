@@ -38,7 +38,7 @@ def test_short_document_stays_one_file():
     spine, pages, nav, _ = _book(render_raw_epub("一段文字。\n\n另一段。", "短.txt"))
     assert spine == ["content"]
     assert "<p>一段文字。</p>" in pages[0]
-    assert _nav_tree(nav) == [("短.txt", [])]
+    assert _nav_tree(nav) == [("短", [])]
 
 
 def test_nav_is_not_a_reading_page():
@@ -52,7 +52,7 @@ def test_markdown_headings_open_files_and_group_in_two_levels():
     assert len(pages) == 1 + 5          # 第一部, 甲章, 乙章, 第二部, 丙章
     assert "<p>前言。</p>" in pages[0]
     assert "<h2>乙章</h2>" in pages[3] and "<p>乙。</p>" in pages[3]
-    assert _nav_tree(nav) == [("書.md", []), ("第一部", ["甲章", "乙章"]), ("第二部", ["丙章"])]
+    assert _nav_tree(nav) == [("書", []), ("第一部", ["甲章", "乙章"]), ("第二部", ["丙章"])]
     assert '<meta name="dtb:depth" content="2"/>' in ncx
     orders = [int(n) for n in re.findall(r'playOrder="(\d+)"', ncx)]
     assert sorted(orders) == list(range(1, len(orders) + 1))
@@ -223,7 +223,7 @@ def test_lone_title_heading_stays_on_the_first_page():
     md = "# 報告\n\n摘要。\n\n## 方法\n\n甲。\n\n## 結果\n\n乙。"
     _, pages, nav, _ = _book(render_raw_epub(md, "x.md"))
     assert "<h1>報告</h1>" in pages[0]
-    assert _nav_tree(nav) == [("x.md", []), ("方法", []), ("結果", [])]
+    assert _nav_tree(nav) == [("x", []), ("方法", []), ("結果", [])]
 
 
 def test_document_with_a_stray_chapter_mention_is_not_a_novel():

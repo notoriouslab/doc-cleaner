@@ -61,14 +61,12 @@ class TestEPUBGeneration(unittest.TestCase):
         content_html = "<p>Hello World</p>"
         summary = "A test book summary"
         tags = ["test", "epub"]
-        source_path = "test_doc.pdf"
         
         epub_bytes = create_epub_archive(
             title=title,
             content_html=content_html,
             summary=summary,
             tags=tags,
-            source_path=source_path,
             language="zh-TW"
         )
         

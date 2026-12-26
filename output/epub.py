@@ -7,12 +7,14 @@ doc-cleaner itself generates: headings, pipe tables, lists, and code blocks.
 One rendering path means identical output in CLI, development, and packaged
 apps.
 """
+import collections
 import datetime
 import uuid
 import re
 import zipfile
 import io
 import logging
+import os
 
 from output import images as pictures
 
@@ -30,186 +32,326 @@ def _xml_escape(value):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
+# ── inline markup ───────────────────────────────────────────────────────────────
+
+_CODE_RUN_RE = re.compile(r"`+")
+_TAGS = {1: "em", 2: "strong"}
+
+
+def _can_open_close(char, before, after):
+    """Whether a run of `*` or `_` may open and may close emphasis.
+
+    `*` opens before anything but space and closes after anything but space, so
+    **「重點」**說明 works; between two digits it is a sign (3*4*5). `_` inside a
+    word is part of it (my_file_name).
+    """
+    opens = bool(after) and not after.isspace()
+    closes = bool(before) and not before.isspace()
+    if opens and closes:
+        if char == "*" and before.isdigit() and after.isdigit():
+            return False, False
+        if char == "_":
+            return not before.isalnum(), not after.isalnum()
+    return opens, closes
+
+
+class _Run:
+    """A run of `*` or `_`: the tags it turned into, and what is left of it."""
+
+    def __init__(self, char, count, opens, closes):
+        self.char, self.count, self.length = char, count, count
+        self.opens, self.closes = opens, closes
+        self.end_tags, self.start_tags = "", ""
+
+    def __str__(self):
+        return self.end_tags + self.char * self.count + self.start_tags
+
+
+def _emphasis(s, escape):
+    """`s` escaped, with `*` and `_` runs paired into <em> and <strong>.
+
+    Pairs are made with a stack (CommonMark's rule), so tags always nest; a
+    run without a partner stays as it was typed.
+    """
+    out, stack, pos = [], [], 0
+    floor = {}        # below this height the stack holds no partner for such a run
+    for m in re.finditer(r"\*+|_+", s):
+        out.append(escape(s[pos:m.start()]))
+        pos = m.end()
+        char = m.group(0)[0]
+        run = _Run(char, len(m.group(0)),
+                   *_can_open_close(char, s[m.start() - 1:m.start()], s[pos:pos + 1]))
+        out.append(run)
+        key = (char, run.opens, run.length % 3)
+        while run.closes and run.count:
+            at = len(stack) - 1
+            while at >= floor.get(key, 0):
+                other = stack[at]
+                if other.char == char and not (
+                        (other.closes or run.opens) and (other.length + run.length) % 3 == 0
+                        and (other.length % 3 or run.length % 3)):
+                    break
+                at -= 1
+            else:
+                floor[key] = len(stack)
+                break
+            opener = stack[at]
+            n = 2 if opener.count >= 2 and run.count >= 2 else 1
+            opener.count -= n
+            run.count -= n
+            opener.start_tags = f"<{_TAGS[n]}>" + opener.start_tags
+            run.end_tags += f"</{_TAGS[n]}>"
+            del stack[at + 1 if opener.count else at:]
+            floor = {k: min(v, len(stack)) for k, v in floor.items()}
+        if run.opens and run.count:
+            stack.append(run)
+    out.append(escape(s[pos:]))
+    return "".join(map(str, out))
+
+
+def _inline_xhtml(s, images=None, inline=True):
+    """XHTML for a line of Markdown text: pictures, code, bold and italic.
+
+    What a picture or a code span holds is set aside first, so no mark inside
+    it pairs with one outside.
+    """
+    held = []
+
+    def hold(html):
+        held.append(html)
+        return "\x00"            # not a character of the text: _xml_escape drops it
+
+    def picture(m):
+        name = m.group(2)
+        if not images or name not in images:
+            return ""
+        return hold(pictures.img_tag(name, m.group(1), inline))
+
+    s = pictures.MARKER_RE.sub(picture, s.replace("\x00", ""))
+    runs = list(_CODE_RUN_RE.finditer(s))
+    closers = collections.defaultdict(collections.deque)
+    for k, m in enumerate(runs):
+        closers[len(m.group(0))].append(k)
+    images_held, held = held, []
+    out, pos, k = [], 0, 0
+    pieces = iter(images_held)
+    while k < len(runs):
+        m = runs[k]
+        same = closers[len(m.group(0))]
+        while same and same[0] <= k:
+            same.popleft()
+        if not same:
+            k += 1
+            continue
+        end = runs[same[0]]
+        out.append(s[pos:m.start()])
+        held += [next(pieces) for _ in range(out[-1].count("\x00"))]
+        code = s[m.end():end.start()]
+        for _ in range(code.count("\x00")):
+            next(pieces)          # a picture inside a code span is not shown
+        out.append(hold(f"<code>{_xml_escape(code)}</code>"))
+        pos = end.end()
+        k = same[0] + 1
+    out.append(s[pos:])
+    held += list(pieces)
+    html = _emphasis("".join(out), lambda t: "\x00".join(_xml_escape(p) for p in t.split("\x00")))
+    parts = html.split("\x00")
+    return "".join(a + b for a, b in zip(parts, held + [""]))
+
+
+# ── tables and lists ────────────────────────────────────────────────────────────
+
+def _table_cells(row):
+    """The cells of a pipe-table row. `\\|` and `\\\\` are a pipe and a backslash,
+    as parsers/_tableutil.escape_cell writes them."""
+    cells, cur, k = [], [], 0
+    while k < len(row):
+        c = row[k]
+        if c == "\\" and row[k + 1:k + 2] in ("|", "\\"):
+            cur.append(row[k + 1])
+            k += 2
+            continue
+        if c == "|":
+            cells.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(c)
+        k += 1
+    cells.append("".join(cur).strip())
+    if cells[0] == "":
+        cells = cells[1:]
+    if cells and cells[-1] == "":
+        cells = cells[:-1]
+    return cells
+
+
+def _is_separator(row):
+    """True for the |---|:--:| row under a table's header."""
+    cells = _table_cells(row)
+    return bool(cells) and all(re.fullmatch(r":?-+:?", c) for c in cells)
+
+
+def _table_xhtml(rows, inline):
+    header, align = None, []
+    if len(rows) > 1 and _is_separator(rows[1]):
+        header, rows, marks = rows[0], rows[2:], _table_cells(rows[1])
+        align = ["center" if c[0] == c[-1] == ":" and len(c) > 1 else "right" if c[-1] == ":" else ""
+                 for c in marks]
+
+    def cells(row, tag):
+        out = []
+        for k, cell in enumerate(_table_cells(row)):
+            cls = f' class="{align[k]}"' if k < len(align) and align[k] else ""
+            out.append(f"<{tag}{cls}>{inline(cell)}</{tag}>")
+        return "".join(out)
+
+    html = ["<table>"]
+    if header is not None:
+        html.append(f"<thead><tr>{cells(header, 'th')}</tr></thead>")
+    if rows:
+        html.append("<tbody>")
+        html += [f"<tr>{cells(row, 'td')}</tr>" for row in rows]
+        html.append("</tbody>")
+    html.append("</table>")
+    return "\n".join(html)
+
+
+_LIST_ITEM_RE = re.compile(r"^(\s*)(?:[*\-+]|\d+(\.))\s+(.*)$")
+_LIST_MAX_DEPTH = 6
+
+
+def _list_xhtml(items):
+    """Nested <ul>/<ol> for [(indent, tag, html)], at most _LIST_MAX_DEPTH deep."""
+    out, open_lists = [], []            # open_lists: [(indent, tag)], each with an open <li>
+    for indent, tag, html in items:
+        while len(open_lists) > 1 and indent < open_lists[-1][0]:
+            out.append(f"</li>\n</{open_lists.pop()[1]}>\n")
+        if open_lists and indent >= open_lists[-1][0] + 2 and len(open_lists) < _LIST_MAX_DEPTH:
+            out.append("\n")
+        elif open_lists:
+            out.append("</li>\n")
+            if open_lists[-1][1] == tag:
+                out.append(f"<li>{html}")
+                continue
+            out.append(f"</{open_lists.pop()[1]}>\n")
+        open_lists.append((indent, tag))
+        out.append(f"<{tag}>\n<li>{html}")
+    while open_lists:
+        out.append(f"</li>\n</{open_lists.pop()[1]}>" + ("\n" if open_lists else ""))
+    return "".join(out)
+
+
+# ── blocks ──────────────────────────────────────────────────────────────────────
+
 def fallback_markdown_to_xhtml(text, images=None):
     """
-    A lightweight, regex-based Markdown to XHTML converter.
+    A lightweight Markdown to XHTML converter.
     Guarantees valid XML output and zero external dependencies.
 
     Picture markers (output.images) become <img> when their name is in
     `images` and are dropped otherwise; a line of pictures alone is a figure.
     """
-    xml_escape = _xml_escape
+    def inline(s, in_line=True):
+        return _inline_xhtml(s, images, in_line)
 
-    def picture(m, inline):
-        name = m.group(2)
-        if not images or name not in images:
-            return ""
-        return pictures.img_tag(name, m.group(1), inline)
-
-    def inline_format(s, inline=True):
-        # Pictures first: their tags carry no * _ or ` for the rules below
-        s = pictures.MARKER_RE.sub(lambda m: picture(m, inline), s)
-        # Escaping code snippets separately first to avoid formatting conflicts
-        # Inline code `code`
-        s = re.sub(r"`([^`]+)`", lambda m: f"<code>{xml_escape(m.group(1))}</code>", s)
-        # Bold **
-        s = re.sub(r"\*\*(.*?)\*\*", r"<strong>\1</strong>", s)
-        # Italic * or _
-        s = re.sub(r"\*(.*?)\*", r"<em>\1</em>", s)
-        s = re.sub(r"_(.*?)_", r"<em>\1</em>", s)
-        return s
-
-    lines = text.splitlines()
     blocks = []
-    in_code_block = False
-    in_list = None  # 'ul', 'ol', or None
-    in_table = False
-    table_rows = []
+    code = None           # the lines of the open code block
+    items = []            # the list being read
+    table = []            # the table being read
 
-    def flush_list():
-        nonlocal in_list
-        if in_list:
-            blocks.append(f"</{in_list}>")
-            in_list = None
+    def flush():
+        if items:
+            blocks.append(_list_xhtml(items))
+            items.clear()
+        if table:
+            blocks.append(_table_xhtml(table, inline))
+            table.clear()
 
-    def flush_table():
-        nonlocal in_table, table_rows
-        if in_table:
-            if len(table_rows) > 0:
-                html = ["<table>"]
-                has_header = False
-                if len(table_rows) > 1:
-                    second_row = table_rows[1].strip()
-                    if re.match(r"^\|?\s*(:?-+:?\s*\|?\s*)+$", second_row):
-                        has_header = True
-                
-                start_idx = 0
-                if has_header:
-                    header_cells = [c.strip() for c in table_rows[0].split("|")]
-                    if header_cells and header_cells[0] == "":
-                        header_cells = header_cells[1:]
-                    if header_cells and header_cells[-1] == "":
-                        header_cells = header_cells[:-1]
-                    
-                    html.append("<thead><tr>")
-                    for cell in header_cells:
-                        html.append(f"<th>{inline_format(xml_escape(cell))}</th>")
-                    html.append("</tr></thead>")
-                    start_idx = 2  # skip header and separator
-                
-                html.append("<tbody>")
-                for row_idx in range(start_idx, len(table_rows)):
-                    row = table_rows[row_idx]
-                    cells = [c.strip() for c in row.split("|")]
-                    if cells and cells[0] == "":
-                        cells = cells[1:]
-                    if cells and cells[-1] == "":
-                        cells = cells[:-1]
-                    
-                    html.append("<tr>")
-                    for cell in cells:
-                        html.append(f"<td>{inline_format(xml_escape(cell))}</td>")
-                    html.append("</tr>")
-                html.append("</tbody>")
-                html.append("</table>")
-                blocks.append("\n".join(html))
-            
-            table_rows = []
-            in_table = False
+    def close_code():
+        blocks.append("<pre><code>" + "\n".join(map(_xml_escape, code)) + "</code></pre>")
 
-    for line in lines:
+    for line in text.splitlines():
         stripped = line.strip()
 
-        # Code blocks
         if stripped.startswith("```"):
-            flush_list()
-            flush_table()
-            if in_code_block:
-                blocks.append("</code></pre>")
-                in_code_block = False
+            flush()
+            if code is None:
+                code = []
             else:
-                blocks.append("<pre><code>")
-                in_code_block = True
+                close_code()
+                code = None
+            continue
+        if code is not None:
+            code.append(line)
             continue
 
-        if in_code_block:
-            blocks.append(xml_escape(line))
+        if stripped.startswith("|"):
+            if items:
+                flush()
+            table.append(stripped)
             continue
 
-        # Tables
-        if stripped.startswith("|") and not in_code_block:
-            flush_list()
-            in_table = True
-            table_rows.append(line)
-            continue
-        elif in_table:
-            flush_table()
-
-        # Headers
-        header_match = re.match(r"^(#{1,6})\s+(.*)$", line)
-        if header_match:
-            flush_list()
-            level = len(header_match.group(1))
-            content = inline_format(xml_escape(header_match.group(2)))
-            blocks.append(f"<h{level}>{content}</h{level}>")
+        item = _LIST_ITEM_RE.match(line)
+        header = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if item:
+            if table:
+                flush()
+            items.append((len(item.group(1).expandtabs(4)), "ol" if item.group(2) else "ul",
+                          inline(item.group(3).rstrip())))
             continue
 
-        # Blockquotes
-        if stripped.startswith(">"):
-            flush_list()
-            content = inline_format(xml_escape(stripped[1:].strip()))
-            blocks.append(f"<blockquote>{content}</blockquote>")
+        flush()
+        if header:
+            level = len(header.group(1))
+            blocks.append(f"<h{level}>{inline(header.group(2))}</h{level}>")
+        elif stripped.startswith(">"):
+            blocks.append(f"<blockquote>{inline(stripped[1:].strip())}</blockquote>")
+        elif not stripped:
             continue
-
-        # Bullet lists
-        list_match = re.match(r"^([*\-+])\s+(.*)$", stripped)
-        if list_match:
-            if in_list != "ul":
-                flush_list()
-                blocks.append("<ul>")
-                in_list = "ul"
-            content = inline_format(xml_escape(list_match.group(2)))
-            blocks.append(f"<li>{content}</li>")
-            continue
-
-        # Ordered lists
-        ol_match = re.match(r"^(\d+)\.\s+(.*)$", stripped)
-        if ol_match:
-            if in_list != "ol":
-                flush_list()
-                blocks.append("<ol>")
-                in_list = "ol"
-            content = inline_format(xml_escape(ol_match.group(2)))
-            blocks.append(f"<li>{content}</li>")
-            continue
-
-        # Empty lines
-        if not stripped:
-            flush_list()
-            continue
-
-        # A line of pictures alone
-        if pictures.only_pictures(stripped):
-            flush_list()
-            content = inline_format(xml_escape(stripped), inline=False)
+        elif pictures.only_pictures(stripped):
+            content = inline(stripped, False)
             if content.strip():
                 blocks.append(f'<div class="figure">{content}</div>')
-            continue
+        else:
+            blocks.append(f"<p>{inline(line)}</p>")
 
-        # Regular paragraphs
-        flush_list()
-        content = inline_format(xml_escape(line))
-        blocks.append(f"<p>{content}</p>")
-
-    flush_list()
-    flush_table()
-
+    flush()
+    if code is not None:          # the text ends inside a code block
+        close_code()
     return "\n".join(blocks)
 
 
 def markdown_to_xhtml(text, images=None):
     """Convert markdown text to valid XHTML string (single built-in renderer)."""
     return fallback_markdown_to_xhtml(text, images)
+
+
+def _plain_xhtml(lines, images=None, heading=False, strip=False):
+    """XHTML for lines of plain text: a paragraph each, nothing read as markup.
+
+    With `heading` the first line is a `#` / `##` heading the splitter made.
+    `strip` drops the spaces typed before a paragraph (the style indents it).
+    """
+    def inline(s):
+        return pictures.render_line(s, images, _xml_escape, True) if images else _xml_escape(s)
+
+    blocks = []
+    if heading:
+        marks, title = _MD_HEADING_RE.match(lines[0]).groups()
+        tag = f"h{len(marks)}"
+        blocks.append(f"<{tag}>{inline(title)}</{tag}>")
+        lines = lines[1:]
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        if images and pictures.only_pictures(text):
+            body = pictures.render_line(text, images, lambda s: "", inline=False)
+            if body:
+                blocks.append(f'<div class="figure">{body}</div>')
+            continue
+        blocks.append(f"<p>{inline(text if strip else line.rstrip())}</p>")
+    return "\n".join(blocks)
 
 
 # ── splitting into files ────────────────────────────────────────────────────────
@@ -228,7 +370,7 @@ def markdown_to_xhtml(text, images=None):
 # Markdown lines, so tables, lists and code render as before. Cuts never fall
 # inside a code block, a table or a list.
 
-_MAX_PART_BYTES = 250_000
+_MAX_PART_BYTES = 64_000
 _MD_HEADING_RE = re.compile(r"^(#{1,2})\s+(.*)$")
 _NOVEL_MIN_CHAPTERS = 2
 # Line breaks str.splitlines() knows beyond \n and \r. The renderer splits on
@@ -255,8 +397,8 @@ def _md_heading_lines(lines):
     return heads
 
 
-def _novel_sections(markdown_text, md_heads, lines):
-    """Sections from split_book, or None when the text is not a novel."""
+def _novel_sections(markdown_text, md_heads, lines, source=None):
+    """(preamble, sections, author) from split_book, or None when the text is not a novel."""
     from output import vertical  # imported here: output.vertical imports this module
 
     if md_heads:
@@ -266,10 +408,11 @@ def _novel_sections(markdown_text, md_heads, lines):
         novel = [t for t in h2 if vertical._is_chapter_line(t) or vertical._is_volume_line(t)]
         if len(h2) < 2 or len(novel) < _NOVEL_HEADING_SHARE * len(h2):
             return None
-    book = vertical.split_book(markdown_text, "")
+    txt = source == "txt"
+    book = vertical.split_book(markdown_text, "", txt=txt, markdown=not txt)
     if len([c for c in book.found if c.start is not None]) < _NOVEL_MIN_CHAPTERS:
         return None
-    fenced = _fenced(lines)
+    fenced = set() if source else _fenced(lines)
     if any(c.start in fenced for c in book.found) or book.taken & fenced:
         return None               # split_book cannot see code blocks: cut at headings instead
 
@@ -286,7 +429,7 @@ def _novel_sections(markdown_text, md_heads, lines):
             # A contents listing the text carries: its listing lines go, any
             # other text (a note such as 本書由…整理) stays where it was.
             rest = [ln for j, ln in enumerate(lines[chapter.start + 1:starts[k + 1]], chapter.start + 1)
-                    if j not in book.taken and not _listing_line(vertical, ln)]
+                    if j not in book.taken and not _listing_line(vertical, ln, txt)]
             (sections[-1].lines if sections else preamble).extend(rest)
             continue
         if id(chapter) in volume_of:
@@ -295,12 +438,12 @@ def _novel_sections(markdown_text, md_heads, lines):
         body = [ln for j, ln in enumerate(lines[chapter.start + 1:starts[k + 1]], chapter.start + 1)
                 if j not in book.taken]
         sections.append(_Section(chapter.title, 2, [f"## {chapter.title}"] + body))
-    return preamble, sections
+    return preamble, sections, book.author
 
 
-def _listing_line(vertical, line):
+def _listing_line(vertical, line, txt=False):
     text = line.strip().lstrip("#").strip()
-    return vertical._is_chapter_line(text) or vertical._is_volume_line(text)
+    return vertical._is_chapter_line(text, txt) or vertical._is_volume_line(text, txt)
 
 
 def _heading_sections(lines, md_heads):
@@ -318,14 +461,23 @@ def _heading_sections(lines, md_heads):
     return preamble, sections
 
 
-def _split_sections(markdown_text):
-    """(preamble lines, [_Section]) for the Markdown of a document."""
+def _split_sections(markdown_text, source=None):
+    """(preamble lines, [_Section], whether it is a novel, its author) of a document."""
     from output.vertical import raw_lines
 
     markdown_text = _OTHER_LINE_BREAKS_RE.sub("\n", markdown_text)
     lines = raw_lines(markdown_text)
-    md_heads = _md_heading_lines(lines)
-    return _novel_sections(markdown_text, md_heads, lines) or _heading_sections(lines, md_heads)
+    if source == "txt":
+        md_heads = []             # a # in a .txt is text
+    elif source == "epub":        # the parser's headings; the rest is text, ``` too
+        md_heads = [i for i, ln in enumerate(lines) if _MD_HEADING_RE.match(ln)]
+    else:
+        md_heads = _md_heading_lines(lines)
+    novel = _novel_sections(markdown_text, md_heads, lines, source)
+    if novel:
+        preamble, sections, author = novel
+        return preamble, sections, True, author
+    return (*_heading_sections(lines, md_heads), False, "")
 
 
 def _fenced(lines):
@@ -354,11 +506,23 @@ def _cut_points_ok(lines):
     return ok
 
 
-_TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*(:?-+:?\s*\|?\s*)+$")
-
-
 def _size(line):
     return len(line.encode("utf-8", "replace")) + 1  # a lone surrogate counts, never raises
+
+
+def _cut_plain(lines):
+    """Split lines of plain text into parts of at most about _MAX_PART_BYTES."""
+    parts, current, size = [], [], 0
+    for line in lines:
+        n = _size(line)
+        if current and size + n > _MAX_PART_BYTES:
+            parts.append(current)
+            current, size = [], 0
+        current.append(line)
+        size += n
+    if current:
+        parts.append(current)
+    return parts
 
 
 def _cut_by_size(lines):
@@ -395,15 +559,37 @@ def _cut_by_size(lines):
         elif fence is None:
             if not stripped.startswith("|"):
                 table = []
-            elif not table or (len(table) == 1 and _TABLE_SEPARATOR_RE.match(stripped)):
+            elif not table or (len(table) == 1 and _is_separator(stripped)):
                 table.append(line)
     if current:
         parts.append(current)
     return parts
 
 
-def create_epub_archive(title, content_html="", summary="", tags=None, source_path="", language="zh-TW",
-                        content_md=None, images=None):
+# A novel's paragraphs, set as in print. It comes after the rules for documents.
+_BOOK_CSS = """\
+p {{
+  margin: 0;
+  text-indent: {indent};
+}}
+p.author {{
+  margin-bottom: 1em;
+  text-indent: 0;
+}}
+"""
+
+
+def _take_book_head(text):
+    """(title, author, the rest) of a parsed EPUB, which opens with them."""
+    m = re.match(r"# (.+)\n(?:作者：(.+)\n)?", text + "\n")
+    if m:
+        return m.group(1).strip(), (m.group(2) or "").strip(), text[m.end():]
+    m = re.match(r"作者：(.+)\n", text + "\n")
+    return "", m.group(1).strip() if m else "", text[m.end():] if m else text
+
+
+def create_epub_archive(title, content_html="", summary="", tags=None, language="zh-TW",
+                        content_md=None, images=None, author="", source=None):
     """
     Generate the EPUB binary data as a zip archive in memory.
 
@@ -415,6 +601,11 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
     `images` ({name: bytes}, from the EPUB parser) holds the pictures the
     Markdown's markers name. Those it uses go into the book; a cover gets a
     page of its own at the front and is marked as the book's cover.
+
+    `source` is "txt" or "epub" when `content_md` is the text of such a file,
+    not Markdown: its lines are paragraphs and `*`, `_`, `|` … are text. A
+    novel, or a .txt that was hard-wrapped, is then set like a printed book:
+    indented paragraphs with no space between them.
     """
     images = images or {}
     cover = next((n for n in images if pictures.is_cover(n)), None)
@@ -429,6 +620,27 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
     if cover:
         used.insert(0, cover)
     kept = {n: images[n] for n in used}
+
+    as_book = own_title = False
+    if content_md is not None:
+        if source == "txt":
+            from output.vertical import join_wrapped_txt  # output.vertical imports this module
+            content_md = content_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+            joined = join_wrapped_txt(content_md)
+            as_book = joined != content_md
+            content_md = joined
+        preamble, sections, novel, found_author = _split_sections(content_md, source)
+        as_book = as_book or (novel and source is not None)
+        if source == "txt":
+            author = author or found_author
+        first = next((k for k, ln in enumerate(preamble) if ln.strip()), None)
+        if first is not None:
+            line = preamble[first].strip()
+            heading = re.match(r"#\s+(\S.*)$", line) if source is None else None
+            if heading and not (summary or tags) and heading.group(1) != title:
+                own_title = True                  # the text brings its own title
+            elif (heading.group(1) if heading else line.strip("《》") if source else None) == title:
+                preamble = preamble[:first] + preamble[first + 1:]
 
     epub_buf = io.BytesIO()
     
@@ -456,6 +668,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
         esc_title = xml_esc(title)
         
         lang = xml_esc(language)
+        chinese = str(language).lower().startswith("zh")
 
         def page(page_title, body_html):
             return (
@@ -481,18 +694,24 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
         parts = []        # (manifest id, href, page title, body html)
         toc = []          # [label, href, [(label, href), ...]]
         if content_md is not None:
-            preamble, sections = _split_sections(content_md)
-            pre_chunks = _cut_by_size(preamble) or [[]]
-            first_html = markdown_to_xhtml("\n".join(pre_chunks[0]), kept)
+            cut = _cut_plain if source else _cut_by_size
+
+            def render(lines, heading=False):
+                if source:
+                    return _plain_xhtml(lines, kept, heading, strip=as_book)
+                return markdown_to_xhtml("\n".join(lines), kept)
+
+            pre_chunks = cut(preamble) or [[]]
+            first_html = render(pre_chunks[0])
             pieces = [(None, 0, chunk) for chunk in pre_chunks[1:]]
             for sec in sections:
                 pieces += [(sec if k == 0 else None, sec.level, chunk)
-                           for k, chunk in enumerate(_cut_by_size(sec.lines))]
+                           for k, chunk in enumerate(cut(sec.lines))]
             group = None
             for n, (sec, level, chunk) in enumerate(pieces, 1):
                 href = f"text/s{n:05d}.xhtml"
                 parts.append((f"s{n:05d}", href, sec.title if sec else title,
-                              markdown_to_xhtml("\n".join(chunk), kept)))
+                              render(chunk, heading=sec is not None)))
                 if sec is None:
                     continue
                 entry = [sec.title, href, []]
@@ -523,6 +742,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             cover_item = '    <item id="cover" href="text/cover.xhtml" media-type="application/xhtml+xml"/>\n'
             cover_ref = '    <itemref idref="cover"/>\n'
 
+        creator = f'    <dc:creator id="creator">{xml_esc(author)}</dc:creator>\n' if author else ""
         content_opf = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="pub-id" version="3.0">\n'
@@ -530,7 +750,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             f'    <dc:identifier id="pub-id">urn:uuid:{book_uuid}</dc:identifier>\n'
             f'    <dc:title>{esc_title}</dc:title>\n'
             f'    <dc:language>{lang}</dc:language>\n'
-            '    <dc:creator id="creator">doc-cleaner</dc:creator>\n'
+            f'{creator}'
             f'    <meta property="dcterms:modified">{modified_time}</meta>\n'
             f'{cover_meta}'
             '  </metadata>\n'
@@ -609,13 +829,13 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             '<!DOCTYPE html>\n'
             f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{lang}" xml:lang="{lang}">\n'
             '<head>\n'
-            f'  <title>{esc_title} - Table of Contents</title>\n'
+            f'  <title>{esc_title}</title>\n'
             '  <meta charset="utf-8" />\n'
             '  <link rel="stylesheet" href="styles.css" type="text/css" />\n'
             '</head>\n'
             '<body>\n'
             '  <nav epub:type="toc" id="toc">\n'
-            '    <h1>Table of Contents</h1>\n'
+            f'    <h1>{"目錄" if chinese else "Contents"}</h1>\n'
             '    <ol>\n'
             f'{"".join(nav_items)}'
             '    </ol>\n'
@@ -663,7 +883,6 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             '  padding: 0 1em;\n'
             '  color: #666666;\n'
             '  border-left: 4px solid #dddddd;\n'
-            '  font-style: italic;\n'
             '}\n'
             'code {\n'
             '  font-family: Consolas, Monaco, "Andale Mono", monospace;\n'
@@ -694,6 +913,12 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             '  border: 1px solid #dddddd;\n'
             '  padding: 8px 12px;\n'
             '  text-align: left;\n'
+            '}\n'
+            'th.right, td.right {\n'
+            '  text-align: right;\n'
+            '}\n'
+            'th.center, td.center {\n'
+            '  text-align: center;\n'
             '}\n'
             'th {\n'
             '  background-color: #f2f2f2;\n'
@@ -734,23 +959,24 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
             '  color: #666666;\n'
             '  margin-bottom: 0.5em;\n'
             '}\n'
+            + (_BOOK_CSS.format(indent="2em" if chinese or lang[:2] in ("ja", "ko") else "1.5em")
+               if as_book else "")
             + pictures.CSS
         )
         zf.writestr("OEBPS/styles.css", styles_css)
         
         # 7. OEBPS/text/content.xhtml, then the split parts
-        body_parts = [f"<h1>{esc_title}</h1>"]
+        body_parts = [] if own_title else [f"<h1>{esc_title}</h1>"]
+        if author and source == "epub":       # a .txt keeps its own line
+            body_parts.append(f'<p class="author">{xml_esc(author)}</p>')
 
-        if summary or source_path or tags:
+        if summary or tags:
             body_parts.append('<div class="metadata-block">')
-            if source_path:
-                body_parts.append('  <div class="metadata-title">Source File</div>')
-                body_parts.append(f'  <div class="metadata-value">{xml_esc(source_path)}</div>')
             if summary:
-                body_parts.append('  <div class="metadata-title">Summary</div>')
+                body_parts.append(f'  <div class="metadata-title">{"摘要" if chinese else "Summary"}</div>')
                 body_parts.append(f'  <div class="metadata-value">{xml_esc(summary)}</div>')
             if tags:
-                body_parts.append('  <div class="metadata-title">Tags</div>')
+                body_parts.append(f'  <div class="metadata-title">{"標籤" if chinese else "Tags"}</div>')
                 tag_spans = "".join(f'<span class="tag">{xml_esc(t)}</span>' for t in tags)
                 body_parts.append(f'  <div class="metadata-value">{tag_spans}</div>')
             body_parts.append('</div>')
@@ -768,32 +994,38 @@ def create_epub_archive(title, content_html="", summary="", tags=None, source_pa
     return epub_buf.getvalue()
 
 
-def render_ai_epub(data, filename, source_path=None, language="zh-TW", images=None):
+def _file_title(filename):
+    return os.path.splitext(filename)[0] or filename
+
+
+def render_ai_epub(data, filename, language="zh-TW", images=None):
     """Render structured AI JSON response to EPUB byte content."""
-    title = data.get("title") or filename
-    summary = data.get("summary") or ""
-    refined_markdown = data.get("refined_markdown") or ""
-    tags = data.get("tags") or []
-    
     return create_epub_archive(
-        title=title,
-        content_md=refined_markdown,
-        summary=summary,
-        tags=tags,
-        source_path=source_path or filename,
+        title=data.get("title") or _file_title(filename),
+        content_md=data.get("refined_markdown") or "",
+        summary=data.get("summary") or "",
+        tags=data.get("tags") or [],
         language=language,
         images=images,
     )
 
 
-def render_raw_epub(text, filename, source_path=None, language="zh-TW", images=None):
-    """Render raw extracted text to EPUB byte content."""
+def render_raw_epub(text, filename, language="zh-TW", images=None, title=None, source=None):
+    """Render extracted text to EPUB byte content.
+
+    `text` is Markdown, or the text of a .txt or an EPUB when `source` says so
+    (see create_epub_archive). A parsed EPUB brings its title and author;
+    otherwise the title is `title`, or the file name without its extension.
+    """
+    author = ""
+    if source == "epub":
+        own_title, author, text = _take_book_head(text)
+        title = own_title or title
     return create_epub_archive(
-        title=filename,
+        title=title or _file_title(filename),
         content_md=text,
-        summary="Raw extraction",
-        tags=[],
-        source_path=source_path or filename,
         language=language,
         images=images,
+        author=author,
+        source=source,
     )

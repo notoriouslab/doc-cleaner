@@ -63,7 +63,7 @@ class TestArchiveStructure:
         evil = '</dc:title><script>x</script>"]]>'
         data = create_epub_archive(
             title=evil, content_html="<p>ok</p>",
-            summary=evil, tags=[evil], source_path=evil, language=evil)
+            summary=evil, tags=[evil], author=evil, language=evil)
         for member in ("OEBPS/content.opf", "OEBPS/toc.ncx",
                        "OEBPS/nav.xhtml", "OEBPS/text/content.xhtml"):
             text = _read_member(data, member)
