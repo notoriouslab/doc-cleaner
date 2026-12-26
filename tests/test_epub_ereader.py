@@ -340,3 +340,50 @@ def test_vertical_joins_from_process_file(convert):
 def test_language_reaches_the_book(convert):
     assert "<dc:language>en<" in _files(convert("a.txt", "Just some English text."))["OEBPS/content.opf"]
     assert "<dc:language>ja<" in _files(convert("b.txt", "Text.", epub_language="ja"))["OEBPS/content.opf"]
+
+
+# ── verse and author ────────────────────────────────────────────────────────────
+
+_IN = "　" * 4
+VERSE = ("第一回　甲\n\n" + ("說" * 35 + "\n") * 30 + "完了。詩曰：\n"
+         + _IN + "混沌未分天地亂，茫茫渺渺無人見。\n" + _IN + "自從盤古破鴻濛，開闢從茲清濁辨。\n\n"
+         + "說" * 35 + "\n完。\n"
+         + _IN + "迅" * 25 + "，逍遙四季無人管。」\n漁翁道：「" + "你" * 30 + "\n好。」\n"
+         + _IN + "靈" * 30 + "，元\n氣流通天地遠。\n第二回　乙\n" + "又" * 35 + "\n再。\n")
+
+
+def _renders(text, name="x.txt"):
+    return (_files(render_raw_epub(text, name, source="txt")),
+            _files(render_vertical_epub(text, name, txt=True)))
+
+
+def test_verse_has_its_own_style_and_keeps_its_lines():
+    for files in _renders(VERSE):
+        body = "".join(v for k, v in files.items() if k.startswith("OEBPS/text/"))
+        verse = re.findall(r'<p class="verse">(.*?)</p>', body)
+        assert verse == ["混沌未分天地亂，茫茫渺渺無人見。", "自從盤古破鴻濛，開闢從茲清濁辨。",
+                         "迅" * 25 + "，逍遙四季無人管。」", "靈" * 30 + "，元氣流通天地遠。"]
+        assert body.count('<div class="verse">') == 3       # the two lines share one
+        assert re.search(r"<p>漁翁道", body) and "p.verse" in files["OEBPS/styles.css"]
+
+
+def test_prose_set_in_everywhere_is_not_verse():
+    text = "第一章 甲\n" + (_IN + "這一段是正文。\n") * 5 + "第二章 乙\n" + (_IN + "這也是正文。\n") * 5
+    for files in _renders(text):
+        assert not any('class="verse"' in v for v in files.values() if isinstance(v, str))
+
+
+def test_verse_only_in_a_book():
+    body = _body(render_raw_epub("採購清單\n" + _IN + "蘋果\n結束\n謝謝", "x.txt", source="txt"))
+    assert "verse" not in body
+
+
+@pytest.mark.parametrize("head, author", [
+    ("Title: 西遊記\n\nAuthor: Cheng'en Wu\n\n", "Cheng&#x27;en Wu"),
+    ("commit 1\nAuthor: Jane Doe\n\n", None),               # a log
+    ("作者：吳承恩\n", "吳承恩"),
+])
+def test_author_from_the_head_of_a_txt(head, author):
+    for files in _renders(head + "第一章 甲\n文。\n第二章 乙\n文。"):
+        found = re.findall(r"<dc:creator[^>]*>(.*?)</dc:creator>", files["OEBPS/content.opf"])
+        assert [f.replace("&#x27;", "'") for f in found] == ([author.replace("&#x27;", "'")] if author else [])

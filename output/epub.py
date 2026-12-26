@@ -17,6 +17,7 @@ import logging
 import os
 
 from output import images as pictures
+from output.plaintext import head_author, verse_test
 
 logger = logging.getLogger(__name__)
 
@@ -326,11 +327,12 @@ def markdown_to_xhtml(text, images=None):
     return fallback_markdown_to_xhtml(text, images)
 
 
-def _plain_xhtml(lines, images=None, heading=False, strip=False):
+def _plain_xhtml(lines, images=None, heading=False, strip=False, is_verse=None):
     """XHTML for lines of plain text: a paragraph each, nothing read as markup.
 
     With `heading` the first line is a `#` / `##` heading the splitter made.
     `strip` drops the spaces typed before a paragraph (the style indents it).
+    Lines `is_verse` accepts get a style of their own, in one <div> a group.
     """
     def inline(s):
         return pictures.render_line(s, images, _xml_escape, True) if images else _xml_escape(s)
@@ -341,9 +343,17 @@ def _plain_xhtml(lines, images=None, heading=False, strip=False):
         tag = f"h{len(marks)}"
         blocks.append(f"<{tag}>{inline(title)}</{tag}>")
         lines = lines[1:]
+    in_verse = False
     for line in lines:
         text = line.strip()
         if not text:
+            continue
+        verse = is_verse is not None and is_verse(line)
+        if verse != in_verse:
+            blocks.append('<div class="verse">' if verse else "</div>")
+            in_verse = verse
+        if verse:
+            blocks.append(f'<p class="verse">{inline(text)}</p>')
             continue
         if images and pictures.only_pictures(text):
             body = pictures.render_line(text, images, lambda s: "", inline=False)
@@ -351,6 +361,8 @@ def _plain_xhtml(lines, images=None, heading=False, strip=False):
                 blocks.append(f'<div class="figure">{body}</div>')
             continue
         blocks.append(f"<p>{inline(text if strip else line.rstrip())}</p>")
+    if in_verse:
+        blocks.append("</div>")
     return "\n".join(blocks)
 
 
@@ -572,6 +584,13 @@ p {{
   margin: 0;
   text-indent: {indent};
 }}
+div.verse {{
+  margin: 0.5em 0;
+}}
+p.verse {{
+  margin: 0 0 0 4em;
+  text-indent: -1em;
+}}
 p.author {{
   margin-bottom: 1em;
   text-indent: 0;
@@ -622,6 +641,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, language=
     kept = {n: images[n] for n in used}
 
     as_book = own_title = False
+    is_verse = None
     if content_md is not None:
         if source == "txt":
             from output.vertical import join_wrapped_txt  # output.vertical imports this module
@@ -632,7 +652,9 @@ def create_epub_archive(title, content_html="", summary="", tags=None, language=
         preamble, sections, novel, found_author = _split_sections(content_md, source)
         as_book = as_book or (novel and source is not None)
         if source == "txt":
-            author = author or found_author
+            author = author or found_author or head_author(content_md)
+            if as_book:
+                is_verse = verse_test(content_md.split("\n"))
         first = next((k for k, ln in enumerate(preamble) if ln.strip()), None)
         if first is not None:
             line = preamble[first].strip()
@@ -698,7 +720,7 @@ def create_epub_archive(title, content_html="", summary="", tags=None, language=
 
             def render(lines, heading=False):
                 if source:
-                    return _plain_xhtml(lines, kept, heading, strip=as_book)
+                    return _plain_xhtml(lines, kept, heading, strip=as_book, is_verse=is_verse)
                 return markdown_to_xhtml("\n".join(lines), kept)
 
             pre_chunks = cut(preamble) or [[]]

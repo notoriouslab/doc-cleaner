@@ -24,6 +24,7 @@ Standard library only; opencc is reached through zhconvert when a conversion run
 """
 import datetime
 import io
+import itertools
 import os
 import re
 import uuid
@@ -31,6 +32,7 @@ import zipfile
 
 from output import images as pictures
 from output.epub import _xml_escape
+from output.plaintext import head_author, verse_test
 from output.zhconvert import convert as zh_convert
 from output.zhconvert import script_of
 
@@ -149,6 +151,10 @@ class Chapter:
         self.start = start        # index of its heading among raw_lines(text)
 
 
+class Verse(str):
+    """A paragraph that is a line of verse (output/plaintext.py)."""
+
+
 class Volume:
     def __init__(self, name):
         self.name = name          # None: chapters that belong to no named volume
@@ -263,8 +269,10 @@ def split_book(text, default_title, txt=False, markdown=True):
     `txt`: the text is a .txt, which has more kinds of heading. `markdown=False`:
     never take `## ` lines for headings.
     """
-    numbered = [(i, _SPACES_RE.sub(" ", ln).strip()) for i, ln in enumerate(raw_lines(text))]
-    numbered = [(i, ln) for i, ln in numbered if ln]
+    raw = raw_lines(text)
+    is_verse = verse_test(raw) if txt else lambda line: False
+    numbered = [(i, _SPACES_RE.sub(" ", ln).strip()) for i, ln in enumerate(raw)]
+    numbered = [(i, Verse(ln) if is_verse(raw[i]) else ln) for i, ln in numbered if ln]
     where = [i for i, _ in numbered]
     lines = [ln for _, ln in numbered]
     md_mode = markdown and sum(1 for ln in lines if ln.startswith("## ")) >= 2
@@ -486,6 +494,13 @@ p {
   text-indent: 2em;
   text-align: justify;
 }
+div.verse {
+  margin: 0 0.5em;
+}
+p.verse {
+  margin: 4em 0 0 0;
+  text-indent: -1em;
+}
 h1, h2 {
   font-weight: bold;
   text-indent: 0;
@@ -557,6 +572,8 @@ def render_vertical_epub(text, filename, language=None, zh=None, zh_dict=None, i
         # the cover has its own page: not a second time in the text
         text = pictures.MARKER_RE.sub(lambda m: "" if m.group(2) == cover else m.group(0), text)
     book = split_book(text, convert_quotes(title), txt=txt)
+    if txt:
+        book.author = book.author or head_author(text)
     return build_epub(book, language, images=images, cover=cover)
 
 
@@ -565,7 +582,17 @@ def _para(p, images):
     if pictures.only_pictures(p):
         body = pictures.render_line(p, images, lambda s: "", inline=False)
         return f'  <div class="figure">{body}</div>' if body else ""
-    return f"  <p>{pictures.render_line(p, images, _inline, inline=True)}</p>"
+    tag = '<p class="verse">' if isinstance(p, Verse) else "<p>"
+    return f"  {tag}{pictures.render_line(p, images, _inline, inline=True)}</p>"
+
+
+def _paras(paras, para):
+    """XHTML blocks for paragraphs, lines of verse that follow each other in one <div>."""
+    blocks = []
+    for verse, group in itertools.groupby(paras, key=lambda p: isinstance(p, Verse)):
+        html = list(filter(None, map(para, group)))
+        blocks += ['  <div class="verse">', *html, "  </div>"] if verse and html else html
+    return blocks
 
 
 def build_epub(book, language="zh-TW", images=None, cover=None):
@@ -598,7 +625,7 @@ def build_epub(book, language="zh-TW", images=None, cover=None):
     spine.append("titlepage")
 
     if book.front:
-        paras = "\n".join(filter(None, (para(p) for p in book.front)))
+        paras = "\n".join(_paras(book.front, para))
         files.append(("text/front.xhtml", "front", _page(FRONT_TITLE, f"<section>\n{paras}\n</section>", language)))
         spine.append("front")
         if not all(pictures.only_pictures(p) for p in book.front):
@@ -619,7 +646,7 @@ def build_epub(book, language="zh-TW", images=None, cover=None):
             cid = f"c{n:05d}"
             href = f"text/{cid}.xhtml"
             parts = ['<section class="chapter">', f'  <h2 class="chapter">{_inline(ch.title)}</h2>']
-            parts += filter(None, (para(p) for p in ch.paras))
+            parts += _paras(ch.paras, para)
             parts.append('</section>')
             files.append((href, cid, _page(ch.title, "\n".join(parts), language)))
             spine.append(cid)

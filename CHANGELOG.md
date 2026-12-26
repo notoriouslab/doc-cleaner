@@ -10,9 +10,10 @@
 ### Changes to EPUB output (Markdown output is the same)
 
 - **Hard-wrapped .txt files read as paragraphs**: a file whose lines were broken at a fixed width (Project Gutenberg, old BBS files) has its lines joined, in the regular and the vertical EPUB. On a 480 x 800 e-reader *Journey to the West* takes 54% fewer pages
+- **Verse stands apart from prose**: in a Chinese or Japanese `.txt` book, lines set in much deeper than the paragraphs keep their line breaks and are shown as an indented block, in the regular and the vertical EPUB. Verse the file itself runs on like prose stays as it is
 - **Novels look like printed books**: indented paragraphs with no gap between them, for `.txt` and `.epub` sources with chapters. Reports and other documents keep the space between paragraphs
 - **More chapter headings in .txt files**: 話, 幕, 折, 則, 序, 序言, 前言, 番外篇, `Chapter`/`Part`/`Book` with a number, Prologue, Epilogue and Preface, and numbers written with ○ or 廿. A contents list at the start is left out
-- **Title and author**: the source book's own title and author, otherwise the file name without its extension; the author is no longer given as "doc-cleaner". The "Source File / Raw extraction" box on the first page is gone (an AI summary and tags stay)
+- **Title and author**: the source book's own title and author, otherwise the file name without its extension; the `Author:` line of a Project Gutenberg `.txt` is read too; the author is no longer given as "doc-cleaner". The "Source File / Raw extraction" box on the first page is gone (an AI summary and tags stay)
 - **The language tag follows the text** (Traditional or Simplified Chinese, Japanese, Korean, English) instead of always being zh-TW, so a reader picks the right punctuation and hyphenation. `epub_language` under `output` in the config still decides when set
 - Table columns keep their alignment, nested lists stay nested, quotations are no longer slanted, code blocks have no blank first line, and long text without chapters is cut every 64 KB (was 250 KB)
 
