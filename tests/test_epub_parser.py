@@ -91,6 +91,50 @@ def _standard(tmp_path, **opf_kw):
 # ── TestSpineOrder ─────────────────────────────────────────────────────────────
 
 class TestSpineOrder:
+    @pytest.mark.parametrize("second", [
+        '<h2 id="乙"><span>晴天</span></h2><p>花開了。</p>',
+        '<section id="乙"><h2>晴天</h2><p>花開了。</p></section>',
+    ])
+    def test_toc_headings_inside_one_spine_item(self, tmp_path, second):
+        opf = _opf([("nav", "toc/nav.xhtml"), ("c1", "text/book%201.xhtml")],
+                   [("nav", True), ("c1", True)])
+        opf = opf.replace('id="nav"', 'id="nav" properties="nav"')
+        entries = {
+            "META-INF/container.xml": _container(),
+            "OEBPS/content.opf": opf,
+            "OEBPS/toc/nav.xhtml": (
+                f'<html xmlns="{XHTML_NS}" xmlns:epub="http://www.idpf.org/2007/ops">'
+                '<body><nav epub:type="toc"><ol>'
+                '<li><a href="../text/book%201.xhtml#a">甲</a></li>'
+                '<li><a href="../text/book%201.xhtml#%E4%B9%99">乙</a></li>'
+                '</ol></nav><nav epub:type="page-list"><ol>'
+                '<li><a href="../text/book%201.xhtml#page">1</a></li>'
+                '</ol></nav></body></html>'
+            ),
+            "OEBPS/text/book 1.xhtml": (
+                f'<html xmlns="{XHTML_NS}"><body>'
+                '<h2 id="a">雨天</h2><p>在家讀書。</p>'
+                '<h2 id="page">午後</h2><p>出去散步。</p>'
+                f'{second}'
+                '</body></html>'
+            ),
+        }
+        text = epub.parse(_build(tmp_path, entries=entries))
+        assert text.split("\n\n")[1:] == [
+            "## 雨天", "在家讀書。", "午後", "出去散步。", "## 晴天", "花開了。",
+        ]
+
+    def test_unreadable_nav_keeps_spine_text(self, tmp_path):
+        opf = _opf([("nav", "nav.xhtml"), ("c1", "book.xhtml")], [("c1", True)])
+        entries = {
+            "META-INF/container.xml": _container(),
+            "OEBPS/content.opf": opf.replace('id="nav"', 'id="nav" properties="nav"'),
+            "OEBPS/nav.xhtml": "",
+            "OEBPS/book.xhtml": _xhtml(h1="雨天", body="在家讀書。"),
+        }
+        text = epub.parse(_build(tmp_path, entries=entries))
+        assert "## 雨天\n\n在家讀書。" in text
+
     def test_chapters_in_spine_order(self, tmp_path):
         result = epub.parse(_standard(tmp_path))
         assert result.count("## ") == 2

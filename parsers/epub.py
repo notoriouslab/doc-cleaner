@@ -8,7 +8,7 @@ to parse directly with stdlib `zipfile` + `lxml` (already a dependency):
   META-INF/container.xml  → declares the OPF package path
   OPF <manifest>          → id → href map of every resource
   OPF <spine>             → ordered itemrefs = reading order (EPUB 2 and 3)
-  each spine XHTML         → one chapter
+  each spine XHTML         → one chapter, plus headings linked within it by the EPUB 3 TOC
 
 All XML is namespaced (container, OPF/IDPF, Dublin Core), so every lookup uses
 `local-name()` XPath rather than a hard-coded prefix/nsmap. hrefs are fragment-
@@ -36,7 +36,8 @@ OBJECT_REPLACEMENT = "￼"  # ￼ placeholder for images/embeds in the XHTML
 CONTAINER_PATH = "META-INF/container.xml"
 ENCRYPTION_PATH = "META-INF/encryption.xml"
 # block-level tags whose text becomes a paragraph
-_BLOCK_TAGS = ("p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6",
+_HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
+_BLOCK_TAGS = ("p", "div", "section", *_HEADINGS,
                "li", "blockquote", "pre", "td", "th", "dd", "dt", "figcaption")
 
 
@@ -200,6 +201,29 @@ def _nav_ids(opf):
 
 # ── chapter extraction ──────────────────────────────────────────────────────────
 
+def _toc_fragments(zf, manifest, nav_ids, opf_dir):
+    """Collect intra-document targets from the contents, not page lists or landmarks."""
+    targets = {}
+    for item in nav_ids:
+        if item not in manifest:
+            continue
+        path = _resolve_href(opf_dir, manifest[item])
+        try:
+            doc = lxml_html.fromstring(zf.read(path), parser=lxml_html.HTMLParser(encoding="utf-8"))
+        except Exception as e:
+            logger.debug(f"Cannot read EPUB navigation {path}: {e}")
+            continue
+        for nav in doc.iter("nav"):
+            if "toc" not in nav.get("epub:type", "").split():
+                continue
+            for href in nav.xpath(".//a/@href"):
+                target, _, fragment = href.partition("#")
+                if target and fragment:
+                    entry = _resolve_href(posixpath.dirname(path), target)
+                    targets.setdefault(entry, set()).add(urllib.parse.unquote(fragment))
+    return targets
+
+
 def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name, collector=None):
     """Walk linear spine items in order.
 
@@ -209,6 +233,7 @@ def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name, collector
     """
     lead = []
     sections = []
+    targets = _toc_fragments(zf, manifest, nav_ids, opf_dir)
     chapter_no = 0
     for idref, linear in spine:
         if not linear or idref in nav_ids:
@@ -231,7 +256,7 @@ def _read_chapters(zf, names, spine, manifest, nav_ids, opf_dir, name, collector
             def image_marker(src, alt, _base=base):
                 return collector.marker(_resolve_href(_base, src), alt)
         try:
-            heading, body = _xhtml_to_text(zf.read(entry), image_marker)
+            heading, body = _xhtml_to_text(zf.read(entry), image_marker, targets.get(entry))
         except Exception as e:
             logger.debug(f"{name}: failed to read chapter {entry}: {e}")
             continue
@@ -257,7 +282,7 @@ def _resolve_href(opf_dir, href):
     return posixpath.normpath(joined)
 
 
-def _xhtml_to_text(xhtml_bytes, image_marker=None):
+def _xhtml_to_text(xhtml_bytes, image_marker=None, toc_ids=None):
     """Return (heading, body_text) from an XHTML chapter via lxml.html.
 
     EPUB content documents are UTF-8 (per spec); force the parser to UTF-8 so
@@ -276,15 +301,14 @@ def _xhtml_to_text(xhtml_bytes, image_marker=None):
     if image_marker is not None:  # without it the text is read exactly as before
         _replace_pictures(doc, image_marker)
 
-    # heading: first non-empty h1/h2 element (tracked so we don't repeat it in
-    # the body), else <title>
+    # Track the main heading so it is not repeated in the body.
     heading = ""
     heading_el = None
     heading_pictures = []
     # any heading level (h1-h6): some books title chapters with h3 etc. and put
     # the (repeated) book name in <title>, so prefer a real heading element over
     # the <title> fallback to avoid every chapter sharing the book-name heading
-    for tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+    for tag in _HEADINGS:
         for el in doc.xpath(f"//*[local-name()='{tag}']"):
             raw = el.text_content().replace(OBJECT_REPLACEMENT, " ")
             t = " ".join(strip_markers(raw).split())
@@ -298,6 +322,20 @@ def _xhtml_to_text(xhtml_bytes, image_marker=None):
         ttext = doc.xpath("//*[local-name()='title']//text()")
         if ttext:
             heading = " ".join(" ".join(ttext).replace(OBJECT_REPLACEMENT, " ").split())
+
+    # Some books keep several chapters in a single spine item. Split only at
+    # headings identified by the TOC, leaving ordinary subheadings as prose.
+    toc_headings = set()
+    if toc_ids:
+        for target in doc.xpath("//*[@id]"):
+            if target.get("id") not in toc_ids:
+                continue
+            if target.tag in _HEADINGS:
+                toc_headings.add(target)
+            elif target.tag in ("section", "article", "div"):
+                for child in target.iterchildren(*_HEADINGS):
+                    toc_headings.add(child)
+                    break
 
     # body: text of block-level elements (one paragraph each), skipping the
     # element already used as the heading
@@ -323,6 +361,11 @@ def _xhtml_to_text(xhtml_bytes, image_marker=None):
         if b is heading_el:
             continue
         txt = " ".join(b.text_content().replace(OBJECT_REPLACEMENT, " ").split())
+        if b in toc_headings:
+            title = " ".join(strip_markers(txt).split())
+            if title:
+                parts.append(f"## {title}")
+                txt = " ".join(m.group(0) for m in MARKER_RE.finditer(txt))
         # drop blocks identical to the heading — cover/title/half-title pages
         # repeat the book/chapter title as both heading and body
         if txt and txt != heading:
